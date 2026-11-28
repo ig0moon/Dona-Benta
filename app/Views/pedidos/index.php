@@ -1,7 +1,7 @@
 <?= $this->extend('layouts/main') ?>
 
 <?= $this->section('styles') ?>
-  <link rel="stylesheet" href="<?= base_url('css/pagamentos.css?v=3.0') ?>">
+  <link rel="stylesheet" href="<?= base_url('css/pagamentos.css?v=3.1') ?>">
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>

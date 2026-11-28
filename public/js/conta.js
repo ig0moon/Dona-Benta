@@ -380,8 +380,9 @@ function abrirModalCortadorFoto({ arquivo, onConfirmar, onCancelar, titulo = 'Aj
 
       canvas.onpointermove = (ev) => {
         if (!arrastando) return;
-        panX = initialPanX + (ev.clientX - startX);
-        panY = initialPanY + (ev.clientY - startY);
+        const escala = canvas.currentCSSZoom || 1;
+        panX = initialPanX + (ev.clientX - startX) / escala;
+        panY = initialPanY + (ev.clientY - startY) / escala;
         limitarLimites();
         desenhar();
       };
@@ -1367,12 +1368,15 @@ function renderizarPedidosAdmin(area) {
 
         // O menu é "fixed" para não ser cortado pelo scroll da tabela; a posição
         // sai do botão e inverte para cima quando falta espaço embaixo.
+        const escala = trigger.currentCSSZoom || 1;
         const rect = trigger.getBoundingClientRect();
+        const topo = rect.top / escala;
+        const base = rect.bottom / escala;
         const altMenu = menu.offsetHeight;
-        const paraCima = window.innerHeight - rect.bottom < altMenu + 12 && rect.top > altMenu + 12;
+        const paraCima = window.innerHeight / escala - base < altMenu + 12 && topo > altMenu + 12;
         menu.classList.toggle('abrir-para-cima', paraCima);
-        menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8))}px`;
-        menu.style.top = paraCima ? `${rect.top - altMenu - 6}px` : `${rect.bottom + 6}px`;
+        menu.style.left = `${Math.max(8, Math.min(rect.left / escala, window.innerWidth / escala - menu.offsetWidth - 8))}px`;
+        menu.style.top = paraCima ? `${topo - altMenu - 6}px` : `${base + 6}px`;
         menu.style.bottom = 'auto';
         const fecharAoRolar = () => {
           dropdown.classList.remove('aberto');
@@ -2132,11 +2136,11 @@ function injetarModalAdminGlobal() {
           </div>
           <div class="campo-linha">
             <div class="campo" style="display:flex; align-items:center; gap:8px;">
-              <input type="checkbox" id="produtoDisponivel" checked style="width:auto;">
+              <input type="checkbox" id="produtoDisponivel" checked>
               <label for="produtoDisponivel" style="margin:0; cursor:pointer;">Disponível no catálogo</label>
             </div>
             <div class="campo" style="display:flex; align-items:center; gap:8px;">
-              <input type="checkbox" id="produtoDestaque" style="width:auto;">
+              <input type="checkbox" id="produtoDestaque">
               <label for="produtoDestaque" style="margin:0; cursor:pointer;">Destaque na página inicial</label>
             </div>
           </div>
