@@ -46,10 +46,21 @@ async function carregarProduto() {
 
     const disponivel = produtoDisponivel(produto);
 
+    const fotos = fotosDoProduto(produto);
+
     area.innerHTML = `
       <div class="produto-detalhe">
-        <div class="produto-detalhe-imagem">
-          <img src="${escapeHtml(produto.imagem_url || 'img/HeaderDonaBenta.png')}" alt="${escapeHtml(produto.nome)}" onerror="this.src='img/HeaderDonaBenta.png'">
+        <div class="produto-galeria">
+          <div class="produto-detalhe-imagem">
+            <img id="fotoPrincipal" src="${escapeHtml(fotos[0] || 'img/HeaderDonaBenta.png')}" alt="${escapeHtml(produto.nome)}" onerror="this.src='img/HeaderDonaBenta.png'">
+          </div>
+          ${fotos.length > 1 ? `
+          <div class="produto-miniaturas">
+            ${fotos.map((url, i) => `
+              <button type="button" class="produto-miniatura${i === 0 ? ' ativa' : ''}" aria-label="Ver foto ${i + 1}" aria-pressed="${i === 0}">
+                <img src="${escapeHtml(url)}" alt="" onerror="this.src='img/HeaderDonaBenta.png'">
+              </button>`).join('')}
+          </div>` : ''}
         </div>
         <div class="produto-detalhe-conteudo">
           ${produto.categoria ? `<span class="produto-detalhe-categoria">${escapeHtml(produto.categoria)}</span>` : ''}
@@ -94,6 +105,15 @@ async function carregarProduto() {
         </div>
       </div>
     `;
+
+    const miniaturas = area.querySelectorAll('.produto-miniatura');
+    miniaturas.forEach((btn, i) => btn.addEventListener('click', () => {
+      document.getElementById('fotoPrincipal').src = fotos[i];
+      miniaturas.forEach(m => {
+        m.classList.toggle('ativa', m === btn);
+        m.setAttribute('aria-pressed', m === btn);
+      });
+    }));
 
     let quantidade = 1;
     const qtdValor = document.getElementById('qtdValor');

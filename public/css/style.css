@@ -80,7 +80,7 @@ body {
   background: var(--creme);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
-  min-height: 100vh;
+  min-height: calc(100vh / var(--escala, 1));
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
@@ -359,9 +359,9 @@ select:focus-visible {
 .nav-drawer-overlay {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
+  width: 100%;
+  height: calc(100vh / var(--escala, 1));
+  height: calc(100dvh / var(--escala, 1));
   background: rgba(30, 18, 10, 0.45);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -385,8 +385,8 @@ select:focus-visible {
   bottom: 0;
   width: 300px;
   max-width: 82vw;
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh / var(--escala, 1));
+  height: calc(100dvh / var(--escala, 1));
   background: var(--creme);
   z-index: 1000;
   box-shadow: 4px 0 28px rgba(0, 0, 0, 0.2);
@@ -2230,7 +2230,7 @@ td {
   border-radius: var(--raio-lg);
   max-width: 540px;
   width: 100%;
-  max-height: min(90vh, 660px);
+  max-height: min(calc(90vh / var(--escala, 1)), 660px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2704,7 +2704,7 @@ td {
   border-radius: var(--raio-md);
   max-width: 440px;
   width: 100%;
-  max-height: min(92vh, 620px);
+  max-height: min(calc(92vh / var(--escala, 1)), 620px);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -4103,7 +4103,7 @@ body,
   flex-direction: column;
   align-items: center;
   max-width: 90vw;
-  max-height: 90vh;
+  max-height: calc(90vh / var(--escala, 1));
   transform: scale(0.9);
   transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: auto;
@@ -4464,7 +4464,7 @@ body,
    ============================================ */
 .modal-detalhes-cartao {
   max-width: 650px !important;
-  max-height: 88vh !important;
+  max-height: calc(88vh / var(--escala, 1)) !important;
 }
 
 .modal-detalhes-corpo {

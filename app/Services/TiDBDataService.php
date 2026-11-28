@@ -9,14 +9,14 @@ class TiDBDataService
 {
     private const TABLE_COLUMNS = [
         'perfis' => ['id', 'nome', 'email', 'telefone', 'cep', 'bairro', 'logradouro', 'numero', 'complemento', 'role', 'avatar_url', 'criado_em', 'created_at', 'updated_at'],
-        'produtos' => ['id', 'nome', 'categoria', 'preco', 'estoque', 'imagem_url', 'foto_url', 'descricao_curta', 'descricao', 'destaque', 'disponivel', 'ativo', 'criado_em', 'created_at', 'updated_at'],
+        'produtos' => ['id', 'nome', 'categoria', 'preco', 'estoque', 'imagem_url', 'imagens_extras', 'foto_url', 'descricao_curta', 'descricao', 'destaque', 'disponivel', 'ativo', 'criado_em', 'created_at', 'updated_at'],
         'pedidos' => ['id', 'numero_pedido', 'cliente_id', 'usuario_id', 'itens', 'valor_total', 'frete', 'tipo_entrega', 'endereco_entrega', 'data_agendada', 'horario_agendado', 'data_entrega', 'horario_entrega', 'forma_pagamento', 'observacoes', 'status', 'pago', 'criado_em', 'created_at', 'updated_at'],
         'itens_pedido' => ['id', 'pedido_id', 'produto_id', 'nome', 'nome_produto', 'quantidade', 'preco', 'criado_em', 'created_at'],
     ];
 
     private const WRITE_COLUMNS = [
         'perfis' => ['nome', 'telefone', 'cep', 'bairro', 'logradouro', 'numero', 'complemento', 'avatar_url'],
-        'produtos' => ['id', 'nome', 'categoria', 'preco', 'estoque', 'imagem_url', 'foto_url', 'descricao_curta', 'descricao', 'destaque', 'disponivel', 'ativo'],
+        'produtos' => ['id', 'nome', 'categoria', 'preco', 'estoque', 'imagem_url', 'imagens_extras', 'foto_url', 'descricao_curta', 'descricao', 'destaque', 'disponivel', 'ativo'],
         'pedidos' => ['id', 'numero_pedido', 'cliente_id', 'usuario_id', 'itens', 'valor_total', 'tipo_entrega', 'endereco_entrega', 'data_agendada', 'horario_agendado', 'data_entrega', 'horario_entrega', 'forma_pagamento', 'observacoes', 'status', 'pago'],
         'itens_pedido' => ['pedido_id', 'produto_id', 'nome', 'nome_produto', 'quantidade', 'preco'],
     ];
@@ -169,6 +169,10 @@ class TiDBDataService
         $rows = $builder->get()->getResultArray();
         foreach ($rows as &$row) {
             unset($row['senha_hash']);
+            // Decodificada aqui para o endereço de cada foto ser ajustado na resposta.
+            if (isset($row['imagens_extras'])) {
+                $row['imagens_extras'] = json_decode((string) $row['imagens_extras'], true) ?: [];
+            }
         }
         unset($row);
 
@@ -535,7 +539,13 @@ class TiDBDataService
 
     private function filterWritable(string $table, array $data): array
     {
-        return array_intersect_key($data, array_flip(self::WRITE_COLUMNS[$table]));
+        $clean = array_intersect_key($data, array_flip(self::WRITE_COLUMNS[$table]));
+        if ($table === 'produtos' && array_key_exists('imagens_extras', $clean)) {
+            // Lista de endereços guardada como texto JSON: a capa é imagem_url, aqui vão no máximo 5 a mais.
+            $fotos = is_array($clean['imagens_extras']) ? array_values(array_filter($clean['imagens_extras'], 'is_string')) : [];
+            $clean['imagens_extras'] = json_encode(array_slice($fotos, 0, 5), JSON_UNESCAPED_SLASHES);
+        }
+        return $clean;
     }
 
     private function isAllowed(string $method, string $table, ?array $user, bool $isAdmin): bool

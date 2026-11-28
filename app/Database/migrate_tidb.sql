@@ -36,3 +36,7 @@ CREATE TABLE IF NOT EXISTS registros_acesso (
 -- valor_total passa a ser subtotal dos itens + frete. Pedidos antigos ficam com frete 0.
 -- Rode uma vez só (se a coluna já existir, o erro "Duplicate column name" pode ser ignorado).
 ALTER TABLE pedidos ADD COLUMN frete DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER valor_total;
+
+-- Várias fotos por produto: a capa continua em imagem_url; as demais ficam aqui (lista JSON).
+-- Rode uma vez só (se a coluna já existir, o erro "Duplicate column name" pode ser ignorado).
+ALTER TABLE produtos ADD COLUMN imagens_extras TEXT DEFAULT NULL AFTER imagem_url;

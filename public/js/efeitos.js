@@ -158,8 +158,9 @@ function aplicarClickSpark() {
     for (let i = 0; i < 8; i++) {
       const f = document.createElement('span');
       f.className = 'faisca';
-      f.style.left = `${e.clientX}px`;
-      f.style.top = `${e.clientY}px`;
+      const escala = document.documentElement.currentCSSZoom || 1;
+      f.style.left = `${e.clientX / escala}px`;
+      f.style.top = `${e.clientY / escala}px`;
       document.body.appendChild(f);
       const ang = i * 45;
       f.animate(
@@ -192,8 +193,9 @@ function configurarAbasDeslizantes(container, seletorItem, classeAtivo, classeIn
     // Posição relativa ao container (offsetLeft falharia com <li> posicionado)
     const rc = container.getBoundingClientRect();
     const ri = item.getBoundingClientRect();
-    ind.style.left = `${ri.left - rc.left + container.scrollLeft}px`;
-    ind.style.width = `${ri.width}px`;
+    const escala = container.currentCSSZoom || 1;
+    ind.style.left = `${(ri.left - rc.left) / escala + container.scrollLeft}px`;
+    ind.style.width = `${ri.width / escala}px`;
     ind.style.opacity = visivel ? '1' : '0';
   };
 

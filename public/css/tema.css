@@ -1615,7 +1615,7 @@ h1 em, h2 em {
 .modal-cartao.rf-modal {
   max-width: 960px;
   width: 100%;
-  max-height: min(92vh, 900px);
+  max-height: min(calc(92vh / var(--escala, 1)), 900px);
 }
 
 .rf-cabecalho {
@@ -1783,7 +1783,7 @@ h1 em, h2 em {
     align-items: flex-end;
   }
   .modal-cartao.rf-modal {
-    max-height: 94vh;
+    max-height: calc(94vh / var(--escala, 1));
     border-radius: 24px 24px 0 0;
   }
   .rf-tabela thead {
@@ -2280,7 +2280,7 @@ h1 em, h2 em {
 
 /* Romaneio em modal (prévia + impressão em papel de cupom) */
 .ent-filtros .fin-relatorio { justify-self: end; grid-column: 4; }
-.cupom-modal { max-width: 460px; max-height: min(94vh, 820px); }
+.cupom-modal { max-width: 460px; max-height: min(calc(94vh / var(--escala, 1)), 820px); }
 .cupom-modal-cab h3 { margin: 0; }
 .cupom-opcoes {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -2493,10 +2493,11 @@ table.fin-tabela { min-width: 0; table-layout: auto; }
   .ent-barra .fin-relatorio { width: 100%; }
 }
 
-/* Checkboxes do relatório de entrega */
+/* Checkboxes do relatório de entrega e do cadastro de produto */
 .ent-item input[type="checkbox"],
 .ent-selecionar-todos input[type="checkbox"],
-.ent-todas input[type="checkbox"] {
+.ent-todas input[type="checkbox"],
+.campo input[type="checkbox"] {
   -webkit-appearance: none; appearance: none;
   width: 22px; height: 22px; flex-shrink: 0; margin: 0; cursor: pointer;
   border: 2px solid var(--linha-forte); border-radius: 7px;
@@ -2504,12 +2505,15 @@ table.fin-tabela { min-width: 0; table-layout: auto; }
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 .ent-item input[type="checkbox"] { margin-top: 1px; }
+.campo input[type="checkbox"] { padding: 0; }
 .ent-item input[type="checkbox"]:hover,
 .ent-selecionar-todos input[type="checkbox"]:hover,
-.ent-todas input[type="checkbox"]:hover { border-color: var(--dourado-escuro); }
+.ent-todas input[type="checkbox"]:hover,
+.campo input[type="checkbox"]:hover { border-color: var(--dourado-escuro); }
 .ent-item input[type="checkbox"]:checked,
 .ent-selecionar-todos input[type="checkbox"]:checked,
-.ent-todas input[type="checkbox"]:checked {
+.ent-todas input[type="checkbox"]:checked,
+.campo input[type="checkbox"]:checked {
   background-color: var(--dourado-escuro); border-color: var(--dourado-escuro);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='5 12.5 10 17.5 19 7.5'/%3E%3C/svg%3E");
 }
@@ -2519,9 +2523,184 @@ table.fin-tabela { min-width: 0; table-layout: auto; }
 }
 .ent-item input[type="checkbox"]:active,
 .ent-selecionar-todos input[type="checkbox"]:active,
-.ent-todas input[type="checkbox"]:active { transform: scale(0.9); }
+.ent-todas input[type="checkbox"]:active,
+.campo input[type="checkbox"]:active { transform: scale(0.9); }
 .ent-item input[type="checkbox"]:focus-visible,
 .ent-selecionar-todos input[type="checkbox"]:focus-visible,
-.ent-todas input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(224, 142, 60, 0.3); }
+.ent-todas input[type="checkbox"]:focus-visible,
+.campo input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(224, 142, 60, 0.3); }
 .ent-item { transition: border-color 0.15s ease, background 0.15s ease; }
 .ent-item:has(input:checked) { background: rgba(242, 166, 90, 0.08); }
+
+/* Várias fotos por produto: galeria na página do produto e lista no cadastro */
+.produto-galeria {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.produto-miniaturas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.produto-miniatura {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--papel-2);
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+.produto-miniatura.ativa,
+.produto-miniatura:hover {
+  opacity: 1;
+}
+
+.produto-miniatura.ativa {
+  border-color: var(--dourado-escuro);
+}
+
+.produto-miniatura img,
+.foto-produto-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fotos-produto-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+  margin-top: 10px;
+}
+
+.foto-produto-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 84px;
+}
+
+.foto-produto-item img {
+  height: 84px;
+  border-radius: 10px;
+  background: var(--papel-2);
+}
+
+.foto-produto-acoes {
+  display: flex;
+  gap: 6px;
+}
+
+.foto-produto-capa,
+.foto-produto-btn {
+  flex: 1;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--linha-forte);
+  border-radius: 999px;
+  background: var(--papel-2);
+  color: var(--tinta);
+}
+
+.foto-produto-capa {
+  border-color: var(--dourado-escuro);
+  background: var(--dourado-escuro);
+  color: #1a0e08;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.foto-produto-btn {
+  padding: 0;
+  cursor: pointer;
+}
+
+.foto-produto-btn:hover {
+  border-color: var(--dourado-escuro);
+}
+
+.foto-produto-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.foto-produto-capa + .foto-produto-remover {
+  flex: 0 0 30px;
+}
+
+.campo input[type="file"]#produtoImagemFile {
+  padding: 10px;
+  border: 1.5px dashed var(--linha-forte);
+  color: var(--tinta-suave);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.campo input[type="file"]#produtoImagemFile:hover {
+  border-color: var(--dourado-escuro);
+}
+
+#produtoImagemFile::file-selector-button {
+  margin-right: 12px;
+  padding: 9px 18px;
+  border: 1.5px solid var(--linha-forte);
+  border-radius: 999px;
+  background: var(--papel-2);
+  color: var(--tinta);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#produtoImagemFile:hover::file-selector-button {
+  border-color: var(--dourado-escuro);
+}
+
+/* Telas como 1366: a mesma identidade do 1920, tudo reduzido por igual.
+   Alturas em vh são divididas por --escala para continuarem ocupando a tela. */
+@media screen and (min-width: 1025px) and (max-width: 1440px) {
+  :root {
+    --escala: 0.8;
+  }
+  html {
+    zoom: var(--escala);
+  }
+
+  /* Menos respiro vertical: a tela é mais baixa */
+  .pagina-header {
+    padding: 40px 0 32px;
+  }
+  .secao {
+    padding: 56px 0;
+  }
+  .inicio-hero {
+    padding: 32px 0 40px;
+  }
+
+  /* Produto: foto quadrada (como é recortada no cadastro) para caber na tela */
+  main.secao:has(.container-produto) {
+    padding-top: 16px;
+  }
+  .container-produto {
+    max-width: 1120px;
+  }
+  .produto-detalhe-conteudo h1,
+  [data-tema="escuro"] .produto-detalhe-conteudo h1 {
+    font-size: 3rem;
+  }
+  .produto-detalhe-imagem,
+  [data-tema="escuro"] .produto-detalhe-imagem {
+    aspect-ratio: 1 / 1;
+  }
+}
