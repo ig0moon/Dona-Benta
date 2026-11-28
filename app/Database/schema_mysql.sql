@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS produtos (
     preco DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     estoque INT NOT NULL DEFAULT 999,
     imagem_url TEXT DEFAULT NULL,
+    imagens_extras TEXT DEFAULT NULL,
     foto_url TEXT DEFAULT NULL,
     descricao_curta VARCHAR(500) DEFAULT NULL,
     descricao TEXT DEFAULT NULL,

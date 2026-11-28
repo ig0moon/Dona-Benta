@@ -2047,7 +2047,37 @@ function abrirModalDetalhesPedido(pedidoId) {
 // =========================================================
 // MODAL DE PRODUTOS (ADMIN) COM VALIDAÇÃO SEGURA DE ARQUIVO E CORTE QUADRADO
 // =========================================================
-let fotoProdutoRecortada = null;
+const MAX_FOTOS_PRODUTO = 6;
+let FOTOS_PRODUTO = []; // { url, arquivo? } — a primeira é a capa; "arquivo" só nas ainda não enviadas
+let TINHA_FOTOS_EXTRAS = false;
+
+function renderizarFotosProduto() {
+  document.getElementById('listaFotosProduto').innerHTML = FOTOS_PRODUTO.map((foto, i) => `
+    <div class="foto-produto-item">
+      <img src="${escapeHtml(foto.url)}" alt="Foto ${i + 1}" onerror="this.src='img/HeaderDonaBenta.png'">
+      <div class="foto-produto-acoes">
+        ${i === 0
+          ? '<span class="foto-produto-capa">Capa</span>'
+          : `<button type="button" class="foto-produto-btn" data-capa="${i}" title="Usar como capa" aria-label="Usar foto ${i + 1} como capa"><span class="material-symbols-outlined">star</span></button>`}
+        <button type="button" class="foto-produto-btn foto-produto-remover" data-remover="${i}" title="Remover foto" aria-label="Remover foto ${i + 1}"><span class="material-symbols-outlined">close</span></button>
+      </div>
+    </div>`).join('');
+}
+
+// Abre o cortador para cada foto escolhida, uma de cada vez.
+function recortarFotosProduto([arquivo, ...restantes]) {
+  if (!arquivo) return;
+  abrirModalCortadorFoto({
+    arquivo,
+    titulo: restantes.length ? `Ajustar Foto do Produto (faltam ${restantes.length + 1})` : 'Ajustar Foto do Produto',
+    onCancelar: () => recortarFotosProduto(restantes),
+    onConfirmar: (fileCortado, previewUrl) => {
+      FOTOS_PRODUTO.push({ url: previewUrl, arquivo: fileCortado });
+      renderizarFotosProduto();
+      recortarFotosProduto(restantes);
+    }
+  });
+}
 
 function injetarModalAdminGlobal() {
   if (document.getElementById('modalProduto')) return;
@@ -2087,13 +2117,9 @@ function injetarModalAdminGlobal() {
           </div>
 
           <div class="campo">
-            <label for="produtoImagemFile">Foto do Produto (JPG, PNG, WEBP)</label>
-            <input type="file" id="produtoImagemFile" accept="image/jpeg, image/png, image/webp">
-            <input type="hidden" id="produtoImagemAtual">
-            <div id="previewImagemContainer" style="margin-top: 10px; display: none;">
-              <img id="previewImagem" src="" style="width: 70px; height: 70px; object-fit: cover; border-radius: 8px; border: 1px solid #ccc;">
-              <span style="font-size: 0.8rem; color: var(--marrom-claro); margin-left: 8px; vertical-align: super;">Imagem quadrada cadastrada</span>
-            </div>
+            <label for="produtoImagemFile">Fotos do Produto (até ${MAX_FOTOS_PRODUTO} — JPG, PNG, WEBP)</label>
+            <input type="file" id="produtoImagemFile" accept="image/jpeg, image/png, image/webp" multiple>
+            <div id="listaFotosProduto" class="fotos-produto-lista"></div>
           </div>
 
           <div class="campo">
@@ -2123,46 +2149,43 @@ function injetarModalAdminGlobal() {
   `;
   document.body.insertAdjacentHTML('beforeend', modalHTML);
 
-  // Escuta seleção de foto do produto para abrir o cortador quadrado interativo
+  // Cada foto selecionada passa pelo cortador quadrado e entra na lista
   const inputImagemProd = document.getElementById('produtoImagemFile');
-  inputImagemProd?.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  inputImagemProd?.addEventListener('change', () => {
+    const selecionados = Array.from(inputImagemProd.files || []);
+    inputImagemProd.value = '';
 
     const formatosValidos = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!formatosValidos.includes(file.type)) {
+    let arquivos = selecionados.filter(a => formatosValidos.includes(a.type));
+    if (arquivos.length < selecionados.length) {
       mostrarToast('Formato de foto inválido. Use JPG, PNG ou WEBP.', 'erro');
-      inputImagemProd.value = '';
-      return;
     }
 
-    abrirModalCortadorFoto({
-      arquivo: file,
-      titulo: 'Ajustar Foto do Produto',
-      onCancelar: () => {
-        if (!fotoProdutoRecortada) inputImagemProd.value = '';
-      },
-      onConfirmar: (fileCortado, previewUrl) => {
-        fotoProdutoRecortada = fileCortado;
-        const previewImg = document.getElementById('previewImagem');
-        const previewContainer = document.getElementById('previewImagemContainer');
-        if (previewImg && previewContainer) {
-          previewImg.src = previewUrl;
-          previewContainer.style.display = 'block';
-        }
-        mostrarToast('Foto enquadrada em padrão quadrado (1:1)!', 'info');
-      }
-    });
+    const vagas = MAX_FOTOS_PRODUTO - FOTOS_PRODUTO.length;
+    if (arquivos.length > vagas) {
+      mostrarToast(`Cada produto aceita até ${MAX_FOTOS_PRODUTO} fotos.`, 'erro');
+      arquivos = arquivos.slice(0, Math.max(0, vagas));
+    }
+    recortarFotosProduto(arquivos);
+  });
+
+  document.getElementById('listaFotosProduto').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-capa], button[data-remover]');
+    if (!btn) return;
+    if (btn.dataset.capa !== undefined) {
+      FOTOS_PRODUTO.unshift(...FOTOS_PRODUTO.splice(Number(btn.dataset.capa), 1));
+    } else {
+      FOTOS_PRODUTO.splice(Number(btn.dataset.remover), 1);
+    }
+    renderizarFotosProduto();
   });
 
   document.getElementById('fecharModal').addEventListener('click', () => {
-    fotoProdutoRecortada = null;
     document.getElementById('modalProduto').classList.remove('aberto');
   });
 
   document.getElementById('modalProduto').addEventListener('click', (e) => {
     if (e.target.id === 'modalProduto') {
-      fotoProdutoRecortada = null;
       document.getElementById('modalProduto').classList.remove('aberto');
     }
   });
@@ -2174,19 +2197,18 @@ function injetarModalAdminGlobal() {
     btn.innerHTML = '<span class="material-symbols-outlined spin">autorenew</span> Salvando...';
 
     const id = document.getElementById('produtoId').value;
-    const arquivoInput = document.getElementById('produtoImagemFile');
-    const arquivo = fotoProdutoRecortada || arquivoInput.files?.[0];
-    let imagemUrlFinal = document.getElementById('produtoImagemAtual').value;
 
-    // Upload de imagem com validação de tipo e tamanho
-    if (arquivo) {
-      const formatosValidos = ['image/jpeg', 'image/png', 'image/webp'];
-      if (!formatosValidos.includes(arquivo.type)) {
-        mostrarToast('Formato de foto inválido. Use JPG, PNG ou WEBP.', 'erro');
-        btn.disabled = false;
-        btn.textContent = 'Salvar produto';
-        return;
-      }
+    if (!FOTOS_PRODUTO.length) {
+      mostrarToast('Por favor, selecione uma foto para o produto.', 'erro');
+      btn.disabled = false;
+      btn.textContent = 'Salvar produto';
+      return;
+    }
+
+    for (const [indice, foto] of FOTOS_PRODUTO.entries()) {
+      const arquivo = foto.arquivo;
+      if (!arquivo) continue; // já está no storage
+
       if (arquivo.size > 15 * 1024 * 1024) {
         mostrarToast('A foto do produto deve ter no máximo 15MB (ela é reduzida automaticamente antes do envio).', 'erro');
         btn.disabled = false;
@@ -2194,11 +2216,11 @@ function injetarModalAdminGlobal() {
         return;
       }
 
-      btn.innerHTML = '<span class="material-symbols-outlined spin">autorenew</span> Enviando imagem...';
+      btn.innerHTML = `<span class="material-symbols-outlined spin">autorenew</span> Enviando imagem ${indice + 1} de ${FOTOS_PRODUTO.length}...`;
       const extensao = (arquivo.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
       const nomeArquivo = `produtos/${Date.now()}-${Math.random().toString(36).substring(2, 10)}.${extensao}`;
 
-      const { data: uploadData, error: uploadError } = await db.storage
+      const { error: uploadError } = await db.storage
         .from(BUCKET_PRODUTOS)
         .upload(nomeArquivo, arquivo, { cacheControl: '3600', upsert: false });
 
@@ -2209,26 +2231,27 @@ function injetarModalAdminGlobal() {
         return;
       }
 
-      const { data: urlData } = db.storage.from(BUCKET_PRODUTOS).getPublicUrl(nomeArquivo);
-      imagemUrlFinal = urlData.publicUrl;
-    } else if (!id && !imagemUrlFinal) {
-      mostrarToast('Por favor, selecione uma foto para o produto.', 'erro');
-      btn.disabled = false;
-      btn.textContent = 'Salvar produto';
-      return;
+      // Guarda o endereço na própria lista: se algo falhar depois, não reenvia.
+      foto.url = db.storage.from(BUCKET_PRODUTOS).getPublicUrl(nomeArquivo).data.publicUrl;
+      delete foto.arquivo;
     }
+
+    const [capa, ...extras] = FOTOS_PRODUTO.map(f => f.url);
 
     const dadosProduto = {
       nome: document.getElementById('produtoNome').value.trim(),
       categoria: document.getElementById('produtoCategoria').value,
       preco: Number(document.getElementById('produtoPreco').value) || 0,
       estoque: Number(document.getElementById('produtoEstoque').value) || 0,
-      imagem_url: imagemUrlFinal,
+      imagem_url: capa,
       descricao_curta: document.getElementById('produtoDescricaoCurta').value.trim(),
       descricao: document.getElementById('produtoDescricao').value.trim(),
       disponivel: document.getElementById('produtoDisponivel').checked,
       destaque: document.getElementById('produtoDestaque').checked,
     };
+
+    // Só envia a coluna quando há o que gravar nela (ou apagar).
+    if (extras.length || TINHA_FOTOS_EXTRAS) dadosProduto.imagens_extras = extras;
 
     let erroDb;
     if (id) {
@@ -2246,7 +2269,6 @@ function injetarModalAdminGlobal() {
 
     mostrarToast(id ? 'Produto atualizado com sucesso!' : 'Produto criado com sucesso!', 'sucesso');
     document.getElementById('modalProduto').classList.remove('aberto');
-    fotoProdutoRecortada = null;
     btn.disabled = false;
     btn.textContent = 'Salvar produto';
 
@@ -2282,11 +2304,11 @@ function abrirModalProduto(produto = null) {
   const modal = document.getElementById('modalProduto');
   const form = document.getElementById('formProduto');
   form.reset();
-  fotoProdutoRecortada = null;
 
   document.getElementById('produtoImagemFile').value = '';
-  const previewContainer = document.getElementById('previewImagemContainer');
-  const previewImg = document.getElementById('previewImagem');
+  FOTOS_PRODUTO = fotosDoProduto(produto).map(url => ({ url }));
+  TINHA_FOTOS_EXTRAS = Boolean(produto?.imagens_extras?.length);
+  renderizarFotosProduto();
 
   if (produto) {
     document.getElementById('modalTitulo').textContent = 'Editar produto';
@@ -2296,14 +2318,6 @@ function abrirModalProduto(produto = null) {
     document.getElementById('produtoPreco').value = produto.preco ?? '';
     document.getElementById('produtoEstoque').value = produto.estoque ?? 0;
 
-    document.getElementById('produtoImagemAtual').value = produto.imagem_url || '';
-    if (produto.imagem_url) {
-      previewImg.src = produto.imagem_url;
-      previewContainer.style.display = 'block';
-    } else {
-      previewContainer.style.display = 'none';
-    }
-
     document.getElementById('produtoDescricaoCurta').value = produto.descricao_curta || '';
     document.getElementById('produtoDescricao').value = produto.descricao || '';
     document.getElementById('produtoDisponivel').checked = valorBooleanoBanco(produto.disponivel, true);
@@ -2311,8 +2325,6 @@ function abrirModalProduto(produto = null) {
   } else {
     document.getElementById('modalTitulo').textContent = 'Novo produto';
     document.getElementById('produtoId').value = '';
-    document.getElementById('produtoImagemAtual').value = '';
-    previewContainer.style.display = 'none';
     document.getElementById('produtoDisponivel').checked = true;
   }
 

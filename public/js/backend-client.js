@@ -290,6 +290,12 @@ async function comprimirImagem(arquivo, { ladoMax = 1280, qualidade = 0.82 } = {
   }
 }
 
+// Todas as fotos do produto, com a capa (imagem_url) primeiro.
+function fotosDoProduto(produto) {
+  const extras = Array.isArray(produto?.imagens_extras) ? produto.imagens_extras : [];
+  return [produto?.imagem_url, ...extras].filter(Boolean);
+}
+
 function escapeHtml(texto) {
   if (texto === null || texto === undefined) return '';
   return String(texto)
