@@ -68,6 +68,24 @@ class FrontendAuthController extends FrontendController
         return $this->response->setJSON(['data' => true, 'error' => null]);
     }
 
+    public function entrarComo(): ResponseInterface
+    {
+        if ($blocked = $this->rejectCrossOrigin()) {
+            return $blocked;
+        }
+        $payload = $this->request->getJSON(true);
+        $result = $this->auth->entrarComo((string) (is_array($payload) ? ($payload['id'] ?? '') : ''));
+        return $this->result($result);
+    }
+
+    public function voltarAoAdmin(): ResponseInterface
+    {
+        if ($blocked = $this->rejectCrossOrigin()) {
+            return $blocked;
+        }
+        return $this->result($this->auth->voltarAoAdmin());
+    }
+
     private function authResult(string $action): ResponseInterface
     {
         $payload = $this->request->getJSON(true);

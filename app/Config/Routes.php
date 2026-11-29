@@ -46,6 +46,8 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
     $routes->post('auth/recovery', 'FrontendAuthController::recovery');
     $routes->post('auth/update', 'FrontendAuthController::update');
     $routes->post('auth/logout', 'FrontendAuthController::logout');
+    $routes->post('auth/entrar-como', 'FrontendAuthController::entrarComo');
+    $routes->post('auth/voltar-admin', 'FrontendAuthController::voltarAoAdmin');
     $routes->match(['get', 'post', 'patch', 'delete'], 'data/(:segment)', 'FrontendDataController::handle/$1');
     $routes->get('storage/public', 'FrontendStorageController::publicObject');
     $routes->post('storage/upload', 'FrontendStorageController::upload');
@@ -60,6 +62,7 @@ $routes->group('api', ['namespace' => 'App\Controllers\Api'], static function (R
 
     // Pagamentos Mercado Pago
     $routes->post('pagamento/pix', 'PagamentoController::gerarPix');
+    $routes->get('pagamento/pix', 'PagamentoController::consultarPix');
     $routes->post('pagamento/cartao', 'PagamentoController::processarCartao');
     $routes->get('pagamento/status', 'PagamentoController::consultarStatus');
     $routes->get('pagamento/checkout/status', 'PagamentoController::consultarStatusCheckout');

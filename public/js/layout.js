@@ -420,6 +420,170 @@ function aplicarAvatarAoBotaoConta(avatarUrl) {
   }
 }
 
+// Aviso fixo enquanto o admin usa o site como outro usuário, com o botão de voltar.
+function mostrarAvisoImpersonado(usuario) {
+  if (document.querySelector('.aviso-impersonado')) return;
+  const nome = usuario.user_metadata?.nome || usuario.email || 'outro usuário';
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="aviso-impersonado" role="status">
+      <span class="material-symbols-outlined" aria-hidden="true">visibility</span>
+      <span class="aviso-impersonado-texto">Você está como <strong>${escapeHtml(nome)}</strong></span>
+      <button type="button" class="btn btn-primario btn-sm">Voltar ao admin</button>
+    </div>
+  `);
+  const botao = document.querySelector('.aviso-impersonado button');
+  botao.addEventListener('click', async () => {
+    botao.disabled = true;
+    const { error } = await db.auth.voltarAoAdmin();
+    if (error) {
+      botao.disabled = false;
+      mostrarToast(error.message, 'erro');
+      return;
+    }
+    window.location.href = 'conta?aba=admin';
+  });
+}
+
+// Confirmação antes de assumir a conta. É criada a cada vez para ficar por cima da modal da lista.
+function entrarComoUsuario(usuario) {
+  if (!usuario) return;
+  document.getElementById('modalConfirmarEntrada')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modalConfirmarEntrada" role="alertdialog" aria-modal="true" aria-labelledby="tituloConfirmarEntrada" aria-describedby="textoConfirmarEntrada">
+      <div class="modal-cartao troca-modal">
+        <div class="modal-cabecalho">
+          <h3 id="tituloConfirmarEntrada">Confirmar acesso</h3>
+          <button type="button" class="modal-fechar" data-cancelar aria-label="Fechar"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <div class="troca-aviso" id="textoConfirmarEntrada">
+          <p>Entrar como <strong>${escapeHtml(usuario.nome || usuario.email)}</strong>?</p>
+          <p class="troca-aviso-alerta">
+            <span class="material-symbols-outlined" aria-hidden="true">warning</span>
+            Tudo o que você fizer valerá para essa conta.
+          </p>
+        </div>
+        <div class="rf-rodape">
+          <button type="button" class="btn btn-outline" data-cancelar>Cancelar</button>
+          <button type="button" class="btn btn-primario" data-confirmar>Entrar</button>
+        </div>
+      </div>
+    </div>
+  `);
+
+  const modal = document.getElementById('modalConfirmarEntrada');
+  const aoTeclar = (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation(); // Esc fecha só a confirmação, não a lista por baixo
+    fechar();
+  };
+  const fechar = () => {
+    document.removeEventListener('keydown', aoTeclar, true);
+    modal.classList.remove('aberto');
+    setTimeout(() => modal.remove(), 250); // espera a animação de saída
+  };
+  document.addEventListener('keydown', aoTeclar, true);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal || e.target.closest('[data-cancelar]')) fechar();
+  });
+
+  const botao = modal.querySelector('[data-confirmar]');
+  botao.addEventListener('click', async () => {
+    botao.disabled = true;
+    const { error } = await db.auth.entrarComo(usuario.id);
+    if (error) {
+      botao.disabled = false;
+      mostrarToast(error.message, 'erro');
+      return;
+    }
+    window.location.href = 'conta';
+  });
+
+  modal.classList.add('aberto');
+  botao.focus();
+}
+
+// Modal do admin: lista as contas em que dá para entrar, com busca.
+async function abrirModalEntrarComo() {
+  let modal = document.getElementById('modalEntrarComo');
+  if (!modal) {
+    document.body.insertAdjacentHTML('beforeend', `
+      <div class="modal-overlay" id="modalEntrarComo" role="dialog" aria-modal="true" aria-labelledby="tituloEntrarComo">
+        <div class="modal-cartao troca-modal">
+          <div class="modal-cabecalho">
+            <h3 id="tituloEntrarComo">Entrar como outro usuário</h3>
+            <button type="button" class="modal-fechar" aria-label="Fechar"><span class="material-symbols-outlined">close</span></button>
+          </div>
+          <div class="troca-busca">
+            <label class="fin-busca">
+              <span class="material-symbols-outlined" aria-hidden="true">search</span>
+              <input type="search" placeholder="Buscar nome, e-mail ou telefone" aria-label="Buscar por nome, e-mail ou telefone" autocomplete="off">
+            </label>
+          </div>
+          <div class="troca-lista"></div>
+        </div>
+      </div>
+    `);
+    modal = document.getElementById('modalEntrarComo');
+    const fechar = () => modal.classList.remove('aberto');
+    modal.querySelector('.modal-fechar').addEventListener('click', fechar);
+    modal.addEventListener('click', (e) => { if (e.target === modal) fechar(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fechar(); });
+  }
+
+  const campo = modal.querySelector('input');
+  const lista = modal.querySelector('.troca-lista');
+  campo.value = '';
+  campo.oninput = null;
+  lista.innerHTML = '<div class="spinner"></div>';
+  modal.classList.add('aberto');
+
+  const [{ data, error }, eu] = await Promise.all([
+    db.from('perfis').select('id, nome, email, telefone, role, avatar_url').order('nome'),
+    usuarioAtual()
+  ]);
+  if (error) {
+    lista.innerHTML = `<p class="troca-vazio">${escapeHtml(error.message || 'Não foi possível carregar os usuários.')}</p>`;
+    return;
+  }
+  // O servidor recusa entrar como administrador; eles nem aparecem.
+  const usuarios = (data || []).filter(u => u.id !== eu?.id && u.role !== 'admin');
+
+  const renderizar = () => {
+    const termo = campo.value.toLowerCase().trim();
+    const achados = usuarios.filter(u => [u.nome, u.email, u.telefone].some(v => (v || '').toLowerCase().includes(termo)));
+    lista.innerHTML = achados.map(u => {
+      const cargo = CARGOS[u.role] || CARGOS.cliente;
+      return `
+        <button type="button" class="troca-item" data-id="${escapeHtml(u.id)}">
+          ${u.avatar_url
+            ? `<img src="${sanitizeUrl(u.avatar_url)}" alt="" class="nav-dropdown-avatar" loading="lazy" data-inicial="${escapeHtml(inicialDe(u))}">`
+            : `<span class="nav-dropdown-avatar-monograma" aria-hidden="true">${escapeHtml(inicialDe(u))}</span>`}
+          <span class="nav-dropdown-usuario-info">
+            <span class="nav-dropdown-nome">${escapeHtml(u.nome || 'Sem nome')}</span>
+            <span class="nav-dropdown-email">${escapeHtml(u.email || 'Sem e-mail')}</span>
+          </span>
+          <span class="badge ${cargo.classe}">${cargo.rotulo}</span>
+        </button>
+      `;
+    }).join('') || '<p class="troca-vazio">Nenhum usuário encontrado.</p>';
+
+    // Foto que não carrega vira a inicial do nome.
+    lista.querySelectorAll('img[data-inicial]').forEach(img => img.addEventListener('error', () => {
+      const monograma = document.createElement('span');
+      monograma.className = 'nav-dropdown-avatar-monograma';
+      monograma.textContent = img.dataset.inicial;
+      img.replaceWith(monograma);
+    }, { once: true }));
+    lista.querySelectorAll('.troca-item').forEach(item => item.addEventListener('click', () =>
+      entrarComoUsuario(usuarios.find(u => u.id === item.dataset.id))));
+  };
+
+  campo.oninput = renderizar;
+  renderizar();
+  // No celular não foca sozinho, para o teclado não cobrir a lista.
+  if (window.matchMedia('(hover: hover)').matches) campo.focus();
+}
+
 // Atualiza o estado de autenticação nos elementos do layout (Header, Drawer e Footer)
 async function atualizarAuthLayout() {
   const linksContaLista = document.getElementById('footerLinksConta');
@@ -435,6 +599,7 @@ async function atualizarAuthLayout() {
 
     if (usuario) {
       // Usuário LOGADO
+      if (usuario.impersonado) mostrarAvisoImpersonado(usuario);
       if (drawerItemPedidos) {
         drawerItemPedidos.hidden = false;
       }
@@ -509,6 +674,13 @@ async function atualizarAuthLayout() {
                 <span>Meus pedidos</span>
               </a>
             </li>
+            ${perfilInfo?.role === 'admin' ? `
+            <li>
+              <button type="button" class="nav-dropdown-item" id="btnEntrarComoOutro">
+                <span class="material-symbols-outlined">switch_account</span>
+                <span>Entrar como outro usuário</span>
+              </button>
+            </li>` : ''}
           </ul>
 
           <div class="nav-dropdown-divisor"></div>
@@ -531,6 +703,14 @@ async function atualizarAuthLayout() {
             <span>Sair</span>
           </button>
         `;
+
+        document.getElementById('btnEntrarComoOutro')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          dropdown.classList.remove('aberto');
+          dropdown.setAttribute('aria-hidden', 'true');
+          linkContaNav.setAttribute('aria-expanded', 'false');
+          abrirModalEntrarComo();
+        });
 
         const toggleDropdown = document.getElementById('toggleTemaDropdown');
         toggleDropdown?.addEventListener('change', () => {

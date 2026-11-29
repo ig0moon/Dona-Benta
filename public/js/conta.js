@@ -952,6 +952,11 @@ function configurarPrivacidadeConta() {
 // =========================================================
 let MEUS_PEDIDOS_CACHE = [];
 
+// Pedido Pix ainda esperando pagamento: o QR Code gerado pode ser reaberto.
+function pixEmAberto(p) {
+  return p.forma_pagamento === 'Pix' && p.status === 'aguardando_confirmacao' && !pedidoPago(p);
+}
+
 async function renderizarMeusPedidos(area, usuario) {
   let pedidos = [];
   try {
@@ -1012,6 +1017,11 @@ async function renderizarMeusPedidos(area, usuario) {
           <div class="meu-pedido-valor">
             ${formatarPreco(p.valor_total)}
           </div>
+          ${pixEmAberto(p) ? `
+          <button type="button" class="btn btn-primario btn-sm btn-ver-pix" data-pix-id="${escapeHtml(p.id)}" style="padding:6px 14px; font-size:0.82rem; display:inline-flex; align-items:center; gap:5px; border-radius:999px;">
+            ${window.ICONE_PIX_SVG || ''}
+            Ver Pix
+          </button>` : ''}
           <button type="button" class="btn btn-outline btn-sm btn-ver-detalhes" data-detalhe-id="${escapeHtml(p.id)}" style="padding:6px 14px; font-size:0.82rem; display:inline-flex; align-items:center; gap:5px; border-radius:999px;">
             <span class="material-symbols-outlined" style="font-size:16px;">receipt_long</span>
             Ver detalhes
@@ -1037,6 +1047,16 @@ async function renderizarMeusPedidos(area, usuario) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       abrirModalDetalhesPedido(btn.dataset.detalheId);
+    });
+  });
+
+  area.querySelectorAll('.btn-ver-pix').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      abrirPixDoPedido(pedidos.find(p => p.id === btn.dataset.pixId), () => {
+        // Só redesenha se o cliente ainda estiver nesta aba.
+        if (area.querySelector('.lista-meus-pedidos')) renderizarMeusPedidos(area, usuario);
+      });
     });
   });
 
@@ -1795,11 +1815,6 @@ function renderizarPagamentosAdmin(area) {
 // =========================================================
 // ABA: USUÁRIOS (listar, editar, cargo e excluir)
 // =========================================================
-const CARGOS = {
-  cliente: { rotulo: 'Cliente', classe: 'badge-info' },
-  funcionario: { rotulo: 'Funcionário', classe: 'badge-alerta' },
-  admin: { rotulo: 'Administrador', classe: 'badge-sucesso' }
-};
 let USUARIOS_ADMIN = [];
 
 function opcoesDeCargo() {
@@ -1876,6 +1891,7 @@ async function renderizarUsuariosAdmin(area) {
       const ehEu = u.id === eu?.id;
       // O servidor recusa excluir a própria conta ou um administrador; o botão nem aparece.
       const podeExcluir = !ehEu && u.role !== 'admin';
+      const podeEntrar = !ehEu && u.role !== 'admin';
       return `
         <tr>
           <td data-rotulo="Usuário">
@@ -1895,6 +1911,10 @@ async function renderizarUsuariosAdmin(area) {
               <button class="acao-icone-btn" data-editar-usuario="${escapeHtml(u.id)}" title="Editar usuário" aria-label="Editar">
                 <span class="material-symbols-outlined">edit</span>
               </button>
+              ${podeEntrar ? `
+              <button class="acao-icone-btn" data-entrar-usuario="${escapeHtml(u.id)}" title="Entrar como este usuário" aria-label="Entrar como este usuário">
+                <span class="material-symbols-outlined">login</span>
+              </button>` : ''}
               ${podeExcluir ? `
               <button class="acao-icone-btn excluir" data-excluir-usuario="${escapeHtml(u.id)}" title="Excluir usuário" aria-label="Excluir">
                 <span class="material-symbols-outlined">delete</span>
@@ -1915,6 +1935,8 @@ async function renderizarUsuariosAdmin(area) {
 
     tbody.querySelectorAll('[data-editar-usuario]').forEach(btn => btn.addEventListener('click', () =>
       abrirModalUsuario(USUARIOS_ADMIN.find(u => u.id === btn.dataset.editarUsuario), eu?.id)));
+    tbody.querySelectorAll('[data-entrar-usuario]').forEach(btn => btn.addEventListener('click', () =>
+      entrarComoUsuario(USUARIOS_ADMIN.find(u => u.id === btn.dataset.entrarUsuario))));
     tbody.querySelectorAll('[data-excluir-usuario]').forEach(btn => btn.addEventListener('click', () =>
       excluirUsuario(USUARIOS_ADMIN.find(u => u.id === btn.dataset.excluirUsuario))));
   }
@@ -1924,10 +1946,6 @@ async function renderizarUsuariosAdmin(area) {
   estilizarSelect(document.getElementById('filtroCargo'));
   document.getElementById('filtroCargo').addEventListener('change', renderLinhas);
   renderLinhas();
-}
-
-function inicialDe(usuario) {
-  return (usuario.nome || usuario.email || 'U').trim().charAt(0).toUpperCase() || 'U';
 }
 
 function injetarModalUsuario() {

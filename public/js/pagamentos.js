@@ -228,6 +228,7 @@ const pixEmAndamento = new Set();
 // (Antes o estado era por pedido: uma nova tentativa herdava "cobrança iniciada" da anterior
 // e, se o cliente fechasse a tela, a requisição seguia em segundo plano.)
 let pixTentativaAtual = null;
+let pixSemCarrinho = false;
 // Pedidos para os quais alguma tentativa já chegou a pedir a cobrança ao servidor: esses nunca
 // são apagados ao fechar a tela, porque pode existir um Pix pagável para eles.
 const pixPedidosComCobranca = new Set();
@@ -287,6 +288,32 @@ async function iniciarFluxoCartao() {
   }
 }
 window.iniciarFluxoCartao = iniciarFluxoCartao;
+// Reabre, a partir de "Meus pedidos", o Pix já gerado (não cria outra cobrança).
+async function abrirPixDoPedido(pedido, aoFechar) {
+  window._pedidoAtualPix = pedido;
+  window._perfilAtualPix = null;
+  window._aoFecharPix = aoFechar;
+  pixSemCarrinho = true; // pedido antigo: pagar aqui não pode esvaziar o carrinho atual
+  abrirModalPix();
+  mostrarCarregandoPix(true);
+  try {
+    const resp = await fetch(`${API_PAGAMENTOS_URL}/pagamento/pix?pedido_id=${encodeURIComponent(pedido.id)}`, { credentials: 'same-origin' });
+    const data = await resp.json();
+    if (window._pedidoAtualPix !== pedido || document.getElementById('pixOverlay')?.style.display === 'none') return;
+    if (!resp.ok || !data.sucesso) throw new Error(data.erro || 'Não foi possível abrir o Pix.');
+    renderizarDadosPixNoModal(data, pedido, null);
+    iniciarPollingPix(data.pagamento_id, pedido, null);
+  } catch (error) {
+    mostrarAvisoPix(`
+        <div style="text-align:center; padding:16px;">
+          <span class="material-symbols-outlined" style="font-size:40px; color:var(--erro);">error</span>
+          <p style="margin-top:8px; color:var(--erro); font-size:0.9rem;">${escapeHtml(error.message || 'Não foi possível abrir o Pix.')}</p>
+          <button class="btn btn-primario" onclick="fecharModalPix()" style="margin-top:14px;">Entendido</button>
+        </div>
+      `);
+  }
+}
+
 // Processamento do Pix Dinâmico
 // ============================================
 async function iniciarFluxoPix(pedido, perfil) {
@@ -449,6 +476,10 @@ function fecharModalPix() {
   const overlay = document.getElementById('pixOverlay');
   if (overlay) overlay.style.display = 'none';
   pararPollingPix();
+  // Meus pedidos: atualiza a lista (o pedido pode ter sido pago ou cancelado).
+  const aoFechar = window._aoFecharPix;
+  window._aoFecharPix = null;
+  aoFechar?.();
   // Fechou a tela antes de a tentativa atual enviar a cobrança (config carregando, prompt de CPF
   // ou consulta do usuário): cancela a tentativa, e ela para antes do envio.
   const tentativa = pixTentativaAtual;
@@ -517,30 +548,26 @@ function renderizarDadosPixNoModal(data, pedido, perfil) {
     };
   }
 
-  iniciarTimerPix(15 * 60); // 15 minutos
+  iniciarTimerPix(data.expira_em_segundos ?? 15 * 60);
 }
 
 function iniciarTimerPix(segundosTotais) {
   clearInterval(timerContadorInterval);
-  let restante = segundosTotais;
+  const fim = Date.now() + segundosTotais * 1000;
   const label = document.getElementById('pixContador');
+  const formatar = (total) => `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  if (label) label.textContent = formatar(segundosTotais);
 
   timerContadorInterval = setInterval(() => {
-    if (restante <= 0) {
-      clearInterval(timerContadorInterval);
-      if (label) label.textContent = 'Expirado';
-      return;
-    }
-    restante--;
-    const m = Math.floor(restante / 60);
-    const s = restante % 60;
-    if (label) label.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    const restante = Math.max(0, Math.round((fim - Date.now()) / 1000));
+    if (label) label.textContent = restante > 0 ? formatar(restante) : 'Expirado';
+    if (restante === 0) clearInterval(timerContadorInterval);
   }, 1000);
 }
 
 // Polling do status a cada 3 segundos
 function iniciarPollingPix(pagamentoId, pedido, perfil) {
-  pararPollingPix();
+  clearInterval(pollingInterval); // só o polling anterior: o contador segue rodando
   pollingInterval = setInterval(async () => {
     try {
       const resp = await fetch(`${API_PAGAMENTOS_URL}/pagamento/status?id=${encodeURIComponent(pagamentoId)}&pedido_id=${encodeURIComponent(pedido.id)}`, {
@@ -573,7 +600,7 @@ function pararPollingPix() {
 function confirmarPagamentoSucesso(pedido, perfil) {
   pararPollingPix();
 
-  if (typeof limparCarrinho === 'function') {
+  if (!pixSemCarrinho && typeof limparCarrinho === 'function') {
     limparCarrinho();
   }
 

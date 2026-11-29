@@ -35,4 +35,4 @@ RUN chown -R www-data:www-data writable
 
 EXPOSE 10000
 
-CMD ["sh", "-c", "sed -i \"s/^Listen 80$/Listen ${PORT}/\" /etc/apache2/ports.conf && sed -i \"s#<VirtualHost .*:80>#<VirtualHost *:${PORT}>#\" /etc/apache2/sites-available/000-default.conf && exec apache2-foreground"]
+CMD ["sh", "-c", "sed -i \"s/^Listen 80$/Listen ${PORT}/\" /etc/apache2/ports.conf && sed -i \"s#<VirtualHost .*:80>#<VirtualHost *:${PORT}>#\" /etc/apache2/sites-available/000-default.conf && { while true; do sleep 60; runuser -u www-data -- php spark pix:expirar > /dev/null; done & } && exec apache2-foreground"]

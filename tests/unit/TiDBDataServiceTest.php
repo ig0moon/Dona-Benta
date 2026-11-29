@@ -179,6 +179,34 @@ final class TiDBDataServiceTest extends CIUnitTestCase
         $this->assertSame(403, $service->databaseRequest('DELETE', 'perfis', ['id' => 'eq.outro'])['status']);
     }
 
+    public function testSoAdminEntraComoOutroUsuarioEConsegueVoltar(): void
+    {
+        $this->database->table('perfis')->insertBatch([
+            ['id' => 'adm', 'nome' => 'Adm', 'email' => 'adm@example.com', 'role' => 'admin'],
+            ['id' => 'adm2', 'nome' => 'Adm 2', 'email' => 'adm2@example.com', 'role' => 'admin'],
+            ['id' => 'cli', 'nome' => 'Cli', 'email' => 'cli@example.com', 'role' => 'cliente'],
+        ]);
+        $auth = new TiDBAuthService();
+
+        session()->set('tidb_user_id', 'cli');
+        $this->assertSame(403, $auth->entrarComo('adm')['status']);
+        $this->assertSame(403, $auth->voltarAoAdmin()['status']);
+
+        session()->set('tidb_user_id', 'adm');
+        $this->assertSame(403, $auth->entrarComo('adm2')['status']);
+        $this->assertSame(200, $auth->entrarComo('cli')['status']);
+        $this->assertSame('cli', $auth->currentUser()['id']);
+        $this->assertTrue($auth->currentUser()['impersonado']);
+        $this->assertSame(200, $auth->voltarAoAdmin()['status']);
+        $this->assertSame('adm', $auth->currentUser()['id']);
+        $this->assertArrayNotHasKey('impersonado', $auth->currentUser());
+
+        // Admin rebaixado no meio do caminho perde a sessão emprestada.
+        $auth->entrarComo('cli');
+        $this->database->table('perfis')->where('id', 'adm')->update(['role' => 'cliente']);
+        $this->assertNull($auth->currentUser());
+    }
+
     private function logarCliente(string $id = 'cliente-1'): string
     {
         $this->database->table('perfis')->insert(['id' => $id, 'nome' => 'Cliente', 'email' => $id . '@example.com', 'role' => 'cliente']);
