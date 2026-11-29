@@ -62,7 +62,10 @@
           <p>Rua Padre Anacleto, 1168 — Nova Rússia, Ponta Grossa. De segunda a sábado, das 8h às 19h.</p>
           <div class="inicio-acoes">
             <a href="<?= base_url('catalogo') ?>" class="btn btn-primario">Encomendar online <span class="seta" aria-hidden="true">→</span></a>
-            <a href="https://api.whatsapp.com/send?phone=5542999823994&text=Ol%C3%A1!%20Vim%20pelo%20site%20Dona%20Benta" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Falar no WhatsApp</a>
+            <a href="https://api.whatsapp.com/send?phone=5542999823994&text=Ol%C3%A1!%20Vim%20pelo%20site%20Dona%20Benta" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp">
+              <?= $this->include('layouts/icone_whatsapp') ?>
+              Conversar no WhatsApp
+            </a>
           </div>
         </div>
       </div>

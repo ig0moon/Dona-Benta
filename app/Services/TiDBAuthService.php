@@ -22,11 +22,21 @@ class TiDBAuthService
                 ->getRowArray();
 
             if ($profile === null) {
-                session()->remove('tidb_user_id');
+                session()->remove(['tidb_user_id', 'tidb_admin_id']);
                 return null;
             }
 
-            return $this->userFromProfile($profile);
+            $user = $this->userFromProfile($profile);
+            $adminId = session()->get('tidb_admin_id');
+            if (is_string($adminId) && $adminId !== '') {
+                // Quem entrou como outro usuário precisa continuar sendo admin.
+                if (!$this->ehAdmin($adminId)) {
+                    session()->remove(['tidb_user_id', 'tidb_admin_id']);
+                    return null;
+                }
+                $user['impersonado'] = true;
+            }
+            return $user;
         } catch (Throwable $exception) {
             log_message('error', 'Falha ao carregar usuário do TiDB ({exception}).', ['exception' => $exception::class]);
             return null;
@@ -54,8 +64,50 @@ class TiDBAuthService
 
     public function logout(): void
     {
-        session()->remove('tidb_user_id');
+        session()->remove(['tidb_user_id', 'tidb_admin_id']);
         session()->regenerate(true);
+    }
+
+    /** Admin passa a usar o site como outro usuário, sem saber a senha dele. */
+    public function entrarComo(string $alvoId): array
+    {
+        $admin = $this->currentUser();
+        if (($admin['user_metadata']['role'] ?? '') !== 'admin') {
+            return $this->failure($admin === null ? 401 : 403, 'Apenas administradores podem entrar como outro usuário.');
+        }
+        $alvo = db_connect()->table('perfis')->where('id', $alvoId)->get()->getRowArray();
+        if ($alvo === null) {
+            return $this->failure(404, 'Usuário não encontrado.');
+        }
+        // Inclui o próprio admin: entre administradores ninguém assume a conta do outro.
+        if (($alvo['role'] ?? '') === 'admin') {
+            return $this->failure(403, 'Não é possível entrar como um administrador.');
+        }
+
+        session()->regenerate(true);
+        session()->set(['tidb_user_id' => (string) $alvo['id'], 'tidb_admin_id' => $admin['id']]);
+        log_message('warning', 'Admin {admin} entrou como o usuário {alvo}.', ['admin' => $admin['id'], 'alvo' => $alvo['id']]);
+        $this->registrarAcesso((string) $alvo['id'], 'acesso_pelo_admin');
+        return ['status' => 200, 'data' => ['user' => $this->userFromProfile($alvo) + ['impersonado' => true]], 'error' => null];
+    }
+
+    /** Encerra o "entrar como" e devolve a sessão ao admin. */
+    public function voltarAoAdmin(): array
+    {
+        $adminId = session()->get('tidb_admin_id');
+        if (!is_string($adminId) || !$this->ehAdmin($adminId)) {
+            return $this->failure(403, 'Não há sessão de administrador para voltar.');
+        }
+        session()->regenerate(true);
+        session()->remove('tidb_admin_id');
+        session()->set('tidb_user_id', $adminId);
+        return ['status' => 200, 'data' => ['user' => $this->currentUser()], 'error' => null];
+    }
+
+    private function ehAdmin(string $userId): bool
+    {
+        $perfil = db_connect()->table('perfis')->select('role')->where('id', $userId)->get()->getRowArray();
+        return ($perfil['role'] ?? '') === 'admin';
     }
 
     private function login(array $payload): array
@@ -81,6 +133,7 @@ class TiDBAuthService
             }
 
             session()->regenerate(true);
+            session()->remove('tidb_admin_id');
             session()->set('tidb_user_id', (string) $profile['id']);
             $this->registrarAcesso((string) $profile['id'], 'login');
             return ['status' => 200, 'data' => ['user' => $this->userFromProfile($profile)], 'error' => null];
@@ -99,6 +152,7 @@ class TiDBAuthService
 
         $profile = $resultado['data'];
         session()->regenerate(true);
+        session()->remove('tidb_admin_id');
         session()->set('tidb_user_id', $profile['id']);
         $this->registrarAcesso($profile['id'], 'cadastro');
         return ['status' => 201, 'data' => ['user' => $this->userFromProfile($profile)], 'error' => null];

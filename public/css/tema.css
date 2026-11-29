@@ -2725,3 +2725,59 @@ table.fin-tabela { min-width: 0; table-layout: auto; }
   .usr-tabela .acoes-tabela { justify-content: flex-end; }
   .usr-pessoa { text-align: right; flex-direction: row-reverse; }
 }
+
+/* Admin usando o site como outro usuário. Fica abaixo dos modais e do toast. */
+.aviso-impersonado {
+  position: fixed;
+  left: 50%;
+  bottom: max(env(safe-area-inset-bottom, 12px), 12px);
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 8px 8px 16px;
+  background: var(--branco);
+  color: var(--marrom);
+  border: 2px solid var(--dourado-escuro);
+  border-radius: 999px;
+  box-shadow: var(--sombra-forte);
+  font-size: 0.88rem;
+}
+.aviso-impersonado-texto { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.aviso-impersonado .btn { flex: none; white-space: nowrap; }
+body.drawer-aberto .aviso-impersonado { display: none; }
+@media (max-width: 600px) {
+  .aviso-impersonado { width: calc(100% - 24px); border-radius: 20px; padding-left: 12px; font-size: 0.82rem; }
+  .aviso-impersonado-texto { flex: 1; }
+  .aviso-impersonado .btn { padding: 8px 12px; font-size: 0.8rem; }
+}
+
+/* Modal "Entrar como outro usuário": busca fixa, só a lista rola. */
+.modal-cartao.troca-modal { max-width: 480px; }
+.troca-busca { padding: 16px 20px 8px; }
+.troca-aviso { padding: 18px 20px; color: var(--tinta); overflow-wrap: anywhere; }
+.troca-aviso-alerta { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--tinta-suave); font-size: 0.9rem; }
+.troca-aviso-alerta .material-symbols-outlined { flex: none; color: var(--dourado-escuro); }
+.troca-lista { display: flex; flex-direction: column; gap: 8px; padding: 8px 20px 20px; min-height: 0; overflow-y: auto; }
+.troca-lista > * { flex: none; }
+.troca-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--linha-forte);
+  border-radius: var(--raio-sm);
+  background: transparent;
+  color: var(--tinta);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.troca-item:hover, .troca-item:focus-visible { border-color: var(--dourado-escuro); background: rgba(224, 142, 60, 0.1); }
+.troca-item .nav-dropdown-usuario-info { flex: 1; min-width: 0; }
+.troca-item .badge { flex: none; }
+.troca-vazio { text-align: center; padding: 20px 0; color: var(--tinta-suave); }

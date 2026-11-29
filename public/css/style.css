@@ -2225,6 +2225,40 @@ td {
   display: flex;
 }
 
+/* Animação padrão das modais (a mesma do cortador de foto): fundo em fade, cartão com leve zoom.
+   "allow-discrete" segura o display até o fim, para animar também o fechamento. */
+.modal-overlay {
+  opacity: 0;
+  transition: opacity 0.25s ease, display 0.25s allow-discrete;
+}
+
+.modal-overlay.aberto {
+  opacity: 1;
+}
+
+.modal-overlay > .modal-cartao {
+  transform: scale(0.95);
+  transition:
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.25s ease,
+    color 0.25s ease,
+    border-color 0.25s ease;
+}
+
+/* "none" e não scale(1): sobrando um transform, menus "fixed" dentro da modal sairiam do lugar. */
+.modal-overlay.aberto > .modal-cartao {
+  transform: none;
+}
+
+@starting-style {
+  .modal-overlay.aberto {
+    opacity: 0;
+  }
+  .modal-overlay.aberto > .modal-cartao {
+    transform: scale(0.95);
+  }
+}
+
 .modal-cartao {
   background: var(--branco);
   border-radius: var(--raio-lg);

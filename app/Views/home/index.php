@@ -117,7 +117,10 @@
           <p>Monte seu pedido agora e combine a data de retirada ou entrega.</p>
           <div class="inicio-acoes">
             <a href="<?= base_url('catalogo') ?>" class="btn btn-primario">Ver o cardápio <span class="seta" aria-hidden="true">→</span></a>
-            <a href="https://api.whatsapp.com/send?phone=5542999823994&text=Ol%C3%A1!%20Vim%20pelo%20site%20Dona%20Benta" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Falar no WhatsApp</a>
+            <a href="https://api.whatsapp.com/send?phone=5542999823994&text=Ol%C3%A1!%20Vim%20pelo%20site%20Dona%20Benta" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp">
+              <?= $this->include('layouts/icone_whatsapp') ?>
+              Conversar no WhatsApp
+            </a>
           </div>
         </div>
       </div>

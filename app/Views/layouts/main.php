@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="<?= base_url('css/style.css?v=4.6') ?>">
-  <link rel="stylesheet" href="<?= base_url('css/tema.css?v=3.5') ?>">
+  <link rel="stylesheet" href="<?= base_url('css/style.css?v=4.7') ?>">
+  <link rel="stylesheet" href="<?= base_url('css/tema.css?v=3.8') ?>">
   <?= $this->renderSection('styles') ?>
   <script <?= csp_script_nonce() ?>>
     (function(){
@@ -30,9 +30,9 @@
   <?= $this->renderSection('content') ?>
 
   <!-- Scripts Globais MVC -->
-  <script src="<?= base_url('js/backend-client.js?v=4.5') ?>"></script>
+  <script src="<?= base_url('js/backend-client.js?v=4.8') ?>"></script>
   <script src="<?= base_url('js/carrinho.js?v=3.0') ?>"></script>
-  <script src="<?= base_url('js/layout.js?v=4.5') ?>"></script>
+  <script src="<?= base_url('js/layout.js?v=5.0') ?>"></script>
   <script src="<?= base_url('js/efeitos.js?v=1.3') ?>"></script>
   <?= $this->renderSection('scripts') ?>
 </body>

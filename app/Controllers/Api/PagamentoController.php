@@ -120,6 +120,22 @@ class PagamentoController extends FrontendController
     }
 
     /**
+     * GET /api/pagamento/pix — Pix já gerado de um pedido do próprio cliente.
+     */
+    public function consultarPix(): ResponseInterface
+    {
+        $pedidoId = trim((string) $this->request->getGet('pedido_id'));
+        $this->liberarSessao();
+        $user = $this->authService->currentUser();
+        if ($user === null) {
+            return $this->response->setStatusCode(401)->setJSON(['erro' => 'Autenticação necessária.']);
+        }
+        $resultado = $this->mpService->consultarPixPendente($pedidoId, (string) $user['id']);
+
+        return $this->response->setStatusCode($resultado['status'])->setJSON($resultado['data']);
+    }
+
+    /**
      * GET /api/pagamento/checkout/status
      */
     public function consultarStatusCheckout(): ResponseInterface

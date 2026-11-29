@@ -4,6 +4,9 @@ namespace App\Services;
 
 class MercadoPagoService
 {
+    /** Prazo para pagar o Pix; vencido, o pedido é cancelado e o horário volta para a agenda. */
+    public const MINUTOS_PIX = 15;
+
     protected string $accessToken;
     protected ?string $webhookUrl;
     protected bool $isProduction;
@@ -270,6 +273,10 @@ class MercadoPagoService
         }
 
         $statusPagamento = $mpData['status'] ?? '';
+        $segundosRestantes = $this->segundosRestantesPix($mpData);
+        if ($segundosRestantes === 0 && in_array($statusPagamento, ['pending', 'in_process'], true)) {
+            return ['status' => 410, 'data' => ['erro' => 'O prazo de ' . self::MINUTOS_PIX . ' minutos deste Pix acabou. Faça um novo pedido.']];
+        }
         if ($statusPagamento === 'approved') {
             if (!$this->confirmarPedidoPorPagamento($pedidoId, $mpData)) {
                 return ['status' => 409, 'data' => ['erro' => 'O pagamento não corresponde ao valor ou ao pedido informado.']];
@@ -314,9 +321,131 @@ class MercadoPagoService
                 'pago'           => $statusPagamento === 'approved',
                 'pix_copia_cola' => $pixCopiaCola,
                 'qr_code_base64' => $qrCodeBase64,
-                'expiracao'      => $mpData['date_of_expiration'] ?? null
+                'expira_em_segundos' => $segundosRestantes
             ]
         ];
+    }
+
+    /** Devolve o Pix já gerado de um pedido em aberto (tela "Meus pedidos"). Nunca cria cobrança. */
+    public function consultarPixPendente(string $pedidoId, ?string $userId): array
+    {
+        if (!$this->tidb->isValidPedidoId($pedidoId)) {
+            return ['status' => 400, 'data' => ['erro' => 'Identificador de pedido inválido']];
+        }
+        $pedido = $this->tidb->consultarPedido($pedidoId);
+        if (!$this->pedidoPertenceAoUsuario($pedido, $userId)) {
+            return ['status' => 404, 'data' => ['erro' => 'Pedido não encontrado']];
+        }
+        if (!empty($pedido['pago']) || ($pedido['status'] ?? '') !== 'aguardando_confirmacao') {
+            return ['status' => 409, 'data' => ['erro' => 'Este pedido não está mais aguardando pagamento.']];
+        }
+
+        $pagamentos = $this->pagamentosDoPedido($pedidoId);
+        if ($pagamentos === null) {
+            return ['status' => 502, 'data' => ['erro' => 'Não foi possível consultar o Mercado Pago agora. Tente de novo.']];
+        }
+        foreach ($pagamentos as $pg) {
+            $poi = $pg['point_of_interaction']['transaction_data'] ?? [];
+            $segundos = $this->segundosRestantesPix($pg);
+            if (($pg['payment_method_id'] ?? '') === 'pix' && in_array($pg['status'] ?? '', ['pending', 'in_process'], true)
+                && $segundos > 0 && !empty($poi['qr_code']) && !empty($poi['qr_code_base64'])) {
+                return ['status' => 200, 'data' => [
+                    'sucesso'            => true,
+                    'pagamento_id'       => $pg['id'] ?? null,
+                    'valor'              => $pg['transaction_amount'] ?? $pedido['valor_total'],
+                    'pix_copia_cola'     => $poi['qr_code'],
+                    'qr_code_base64'     => 'data:image/png;base64,' . $poi['qr_code_base64'],
+                    'expira_em_segundos' => $segundos,
+                ]];
+            }
+        }
+        return ['status' => 404, 'data' => ['erro' => 'Este pedido não tem um Pix ativo. O prazo pode ter acabado.']];
+    }
+
+    /**
+     * Cancela os pedidos Pix não pagos há mais de MINUTOS_PIX. O Pix é cancelado no Mercado Pago
+     * ANTES do pedido: se o gateway não confirmar (consulta falhou, pagamento acabou de entrar),
+     * o pedido fica como está e é reavaliado na próxima rodada.
+     *
+     * @return array{cancelados: int, confirmados: int}
+     */
+    public function expirarPixVencidos(): array
+    {
+        $resumo = ['cancelados' => 0, 'confirmados' => 0];
+        $db = db_connect();
+        // O "agora" vem do banco para comparar com criado_em no mesmo fuso.
+        $agora = strtotime((string) $db->query('SELECT CURRENT_TIMESTAMP AS agora')->getRow()->agora);
+        $pedidos = $db->table('pedidos')->select('id')
+            ->where('pago', 0)
+            ->where('status', 'aguardando_confirmacao')
+            ->where('forma_pagamento', 'Pix')
+            ->where('criado_em <=', date('Y-m-d H:i:s', $agora - self::MINUTOS_PIX * 60))
+            ->orderBy('criado_em', 'asc')
+            ->limit(50)
+            ->get()->getResultArray();
+
+        foreach ($pedidos as $pedido) {
+            $id = (string) $pedido['id'];
+            if (!$this->tidb->isValidPedidoId($id) || ($pagamentos = $this->pagamentosDoPedido($id)) === null) {
+                continue;
+            }
+            foreach ($pagamentos as $pg) {
+                if (($pg['status'] ?? '') === 'approved') {
+                    if ($this->confirmarPedidoPorPagamento($id, $pg)) {
+                        $resumo['confirmados']++;
+                    } else {
+                        log_message('error', "[Pix] Pagamento aprovado não corresponde ao pedido {$id}.");
+                    }
+                    continue 2;
+                }
+            }
+            foreach ($pagamentos as $pg) {
+                if (!$this->encerrarCobranca($pg)) {
+                    continue 2;
+                }
+            }
+            // Condição repetida no UPDATE: não cancela se o webhook confirmou neste meio-tempo.
+            $db->table('pedidos')->where('id', $id)->where('pago', 0)->where('status', 'aguardando_confirmacao')
+                ->update(['status' => 'cancelado']);
+            $resumo['cancelados'] += $db->affectedRows() > 0 ? 1 : 0;
+        }
+        return $resumo;
+    }
+
+    /** true quando a cobrança não pode mais ser paga (já estava encerrada ou foi cancelada agora). */
+    private function encerrarCobranca(array $pg): bool
+    {
+        $status = $pg['status'] ?? '';
+        if (in_array($status, ['cancelled', 'rejected', 'expired'], true)) {
+            return true;
+        }
+        // Pix gerado há pouco (nova tentativa) ainda está no prazo.
+        if (!in_array($status, ['pending', 'in_process'], true) || empty($pg['id']) || $this->segundosRestantesPix($pg) > 0) {
+            return false;
+        }
+        $res = $this->callMercadoPago('PUT', 'https://api.mercadopago.com/v1/payments/' . rawurlencode((string) $pg['id']), ['status' => 'cancelled']);
+        return $res['http_code'] === 200 && ($res['data']['status'] ?? '') === 'cancelled';
+    }
+
+    /** Pagamentos do pedido no Mercado Pago, do mais novo para o mais antigo; null se a consulta falhar. */
+    private function pagamentosDoPedido(string $pedidoId): ?array
+    {
+        $res = $this->callMercadoPago(
+            'GET',
+            'https://api.mercadopago.com/v1/payments/search?sort=date_created&criteria=desc&external_reference=' . rawurlencode($pedidoId),
+        );
+        $pagamentos = $res['data']['results'] ?? null;
+        if ($res['http_code'] < 200 || $res['http_code'] >= 300 || !is_array($pagamentos)) {
+            return null;
+        }
+        return array_values(array_filter($pagamentos, static fn ($pg) => is_array($pg) && ($pg['external_reference'] ?? '') === $pedidoId));
+    }
+
+    private function segundosRestantesPix(array $pg): int
+    {
+        $criado = isset($pg['date_created']) ? strtotime((string) $pg['date_created']) : false;
+        // Sem data na resposta, a cobrança acabou de ser criada.
+        return $criado === false ? self::MINUTOS_PIX * 60 : max(0, $criado + self::MINUTOS_PIX * 60 - time());
     }
 
     /**

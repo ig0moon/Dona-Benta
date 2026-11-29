@@ -203,6 +203,20 @@ const db = {
       if (response.ok) notifyAuth('SIGNED_OUT', null);
       return { error: body?.error || null };
     },
+    async entrarComo(id) {
+      const { response, body } = await requestBackend('auth/entrar-como', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      if (response.ok) notifyAuth('SIGNED_IN', body?.data?.user || null);
+      return { error: body?.error || (!response.ok ? { message: 'Não foi possível entrar como este usuário.' } : null) };
+    },
+    async voltarAoAdmin() {
+      const { response, body } = await requestBackend('auth/voltar-admin', { method: 'POST' });
+      if (response.ok) notifyAuth('SIGNED_IN', body?.data?.user || null);
+      return { error: body?.error || (!response.ok ? { message: 'Não foi possível voltar ao admin.' } : null) };
+    },
     async resetPasswordForEmail(email) {
       const { body } = await requestBackend('auth/recovery', {
         method: 'POST',
@@ -377,6 +391,16 @@ function rotuloPainel(perfil) {
 
 function iconePainel(perfil) {
   return perfil?.role === 'admin' ? 'admin_panel_settings' : 'badge';
+}
+
+const CARGOS = {
+  cliente: { rotulo: 'Cliente', classe: 'badge-info' },
+  funcionario: { rotulo: 'Funcionário', classe: 'badge-alerta' },
+  admin: { rotulo: 'Administrador', classe: 'badge-sucesso' }
+};
+
+function inicialDe(usuario) {
+  return (usuario.nome || usuario.email || 'U').trim().charAt(0).toUpperCase() || 'U';
 }
 
 async function exigirLogin(redirecionarPara = 'login') {

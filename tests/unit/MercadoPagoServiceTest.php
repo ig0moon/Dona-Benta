@@ -20,7 +20,7 @@ final class MercadoPagoServiceTest extends CIUnitTestCase
         $this->database->query('DROP TABLE IF EXISTS ' . $this->database->getPrefix() . 'pedidos');
         $this->database->query(
             'CREATE TABLE ' . $this->database->getPrefix()
-            . 'pedidos (id VARCHAR(64) PRIMARY KEY, cliente_id VARCHAR(64), usuario_id VARCHAR(64), valor_total DECIMAL(10,2), status VARCHAR(50), pago INT, forma_pagamento VARCHAR(50))'
+            . 'pedidos (id VARCHAR(64) PRIMARY KEY, cliente_id VARCHAR(64), usuario_id VARCHAR(64), valor_total DECIMAL(10,2), status VARCHAR(50), pago INT, forma_pagamento VARCHAR(50), criado_em DATETIME)'
         );
         foreach (['itens_pedido', 'produtos'] as $tabela) {
             $this->database->query('DROP TABLE IF EXISTS ' . $this->database->getPrefix() . $tabela);
@@ -236,6 +236,82 @@ final class MercadoPagoServiceTest extends CIUnitTestCase
         }
     }
 
+    public function testPixVencidoECanceladoNoGatewayAntesDoPedido(): void
+    {
+        $this->envelhecerPedidoPix();
+        $service = new PixExpiraFake();
+        $service->pagamentos = [$this->pixCriadoHa(20)];
+
+        $this->assertSame(['cancelados' => 1, 'confirmados' => 0], $service->expirarPixVencidos());
+        $this->assertSame(['PUT'], $service->escritas);
+        $this->assertSame('cancelado', $this->order()['status']);
+    }
+
+    public function testPedidoPixNaoECanceladoSemCertezaDoGateway(): void
+    {
+        $this->envelhecerPedidoPix();
+        $casos = [
+            'consulta falhou' => [null, 'cancelled'],
+            'gateway recusou cancelar' => [[$this->pixCriadoHa(20)], 'approved'],
+            'Pix novo ainda no prazo' => [[$this->pixCriadoHa(5)], 'cancelled'],
+        ];
+        foreach ($casos as $caso => [$pagamentos, $respostaCancelamento]) {
+            $service = new PixExpiraFake();
+            $service->pagamentos = $pagamentos;
+            $service->respostaCancelamento = $respostaCancelamento;
+            $this->assertSame(0, $service->expirarPixVencidos()['cancelados'], $caso);
+            $this->assertSame('aguardando_confirmacao', $this->order()['status'], $caso);
+        }
+    }
+
+    public function testPixPagoSemWebhookEConfirmadoEmVezDeCancelado(): void
+    {
+        $this->envelhecerPedidoPix();
+        $service = new PixExpiraFake();
+        $service->pagamentos = [['status' => 'approved', 'currency_id' => 'BRL'] + $this->pixCriadoHa(20)];
+
+        $this->assertSame(['cancelados' => 0, 'confirmados' => 1], $service->expirarPixVencidos());
+        $this->assertSame(1, (int) $this->order()['pago']);
+    }
+
+    public function testPedidoRecenteNaoEAvaliado(): void
+    {
+        $this->database->table('pedidos')->where('id', self::ORDER_ID)
+            ->update(['forma_pagamento' => 'Pix', 'criado_em' => gmdate('Y-m-d H:i:s', time() - 60)]);
+        $service = new PixExpiraFake();
+        $service->pagamentos = [];
+
+        $this->assertSame(0, $service->expirarPixVencidos()['cancelados']);
+    }
+
+    public function testClienteReabreSoOProprioPixNoPrazo(): void
+    {
+        $service = new PixExpiraFake();
+        $service->pagamentos = [$this->pixCriadoHa(5)];
+
+        $ok = $service->consultarPixPendente(self::ORDER_ID, self::USER_ID);
+        $this->assertSame(200, $ok['status']);
+        $this->assertSame('codigo-900', $ok['data']['pix_copia_cola']);
+        $this->assertEqualsWithDelta(600, $ok['data']['expira_em_segundos'], 5);
+        $this->assertSame(404, $service->consultarPixPendente(self::ORDER_ID, 'outro-usuario')['status']);
+
+        $service->pagamentos = [$this->pixCriadoHa(16)];
+        $this->assertSame(404, $service->consultarPixPendente(self::ORDER_ID, self::USER_ID)['status']);
+        $this->assertSame([], $service->escritas, 'Consultar não pode criar nem alterar cobrança.');
+    }
+
+    private function envelhecerPedidoPix(): void
+    {
+        // CURRENT_TIMESTAMP do SQLite é UTC.
+        $this->database->table('pedidos')->where('id', self::ORDER_ID)
+            ->update(['forma_pagamento' => 'Pix', 'criado_em' => gmdate('Y-m-d H:i:s', time() - 3600)]);
+    }
+
+    private function pixCriadoHa(int $minutos): array
+    {
+        return ['date_created' => date('c', time() - $minutos * 60)] + $this->pixPendente(900);
+    }
+
     private function pixPayload(string $cpf = '11144477735'): array
     {
         return [
@@ -299,5 +375,23 @@ final class PixGatewayFake extends MercadoPagoService
             'transaction_amount' => $payload['transaction_amount'] ?? 0,
             'point_of_interaction' => ['transaction_data' => ['qr_code' => 'codigo-' . $id, 'qr_code_base64' => 'aW1n']],
         ], 'error' => ''];
+    }
+}
+
+final class PixExpiraFake extends MercadoPagoService
+{
+    public ?array $pagamentos = [];
+    public string $respostaCancelamento = 'cancelled';
+    public array $escritas = [];
+
+    protected function callMercadoPago(string $method, string $url, ?array $payload = null, ?string $idempotencyKey = null): array
+    {
+        if ($method === 'GET') {
+            return $this->pagamentos === null
+                ? ['http_code' => 500, 'data' => [], 'error' => 'falha']
+                : ['http_code' => 200, 'data' => ['results' => $this->pagamentos], 'error' => ''];
+        }
+        $this->escritas[] = $method;
+        return ['http_code' => 200, 'data' => ['status' => $this->respostaCancelamento], 'error' => ''];
     }
 }
