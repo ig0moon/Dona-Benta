@@ -28,6 +28,14 @@ class TiDBDataService
      */
     private const PEDIDOS_COLUNAS_PUBLICAS = ['data_agendada', 'horario_agendado', 'status'];
 
+    private const CARGOS = ['cliente', 'funcionario', 'admin'];
+
+    /** Quem opera a loja: gerencia produtos e pedidos. Perfis continuam só do admin. */
+    private const CARGOS_EQUIPE = ['funcionario', 'admin'];
+
+    /** Em pedidos de clientes, o funcionário só muda o andamento e o pagamento. */
+    private const PEDIDOS_COLUNAS_EQUIPE = ['status', 'pago'];
+
     public function __construct(private ?TiDBAuthService $auth = null)
     {
         $this->auth ??= new TiDBAuthService();
@@ -47,7 +55,10 @@ class TiDBDataService
             }
 
             if ($method === 'GET' || $method === 'HEAD') {
-                return $this->read($method, $table, $query, $user, $isAdmin);
+                return $this->read($method, $table, $query, $user, $table === 'perfis' ? $isAdmin : $this->isStaff($user));
+            }
+            if ($method === 'POST' && $table === 'perfis') {
+                return $this->criarUsuario($payload);
             }
             if ($method === 'POST') {
                 return $this->insert($table, $payload, $user, $isAdmin);
@@ -81,7 +92,7 @@ class TiDBDataService
         }
 
         $user = $this->auth->currentUser();
-        if ($user === null || ($bucket === 'produtos' && !$this->isAdmin($user))) {
+        if ($user === null || ($bucket === 'produtos' && !$this->isStaff($user))) {
             return $this->failure($user === null ? 401 : 403, 'Você não tem permissão para enviar este arquivo.');
         }
         if ($bucket === 'fotos-perfil' && !str_starts_with($path, $user['id'] . '/')) {
@@ -249,11 +260,7 @@ class TiDBDataService
             try {
                 $db->transStart();
                 foreach ($data as $row) {
-                    if ($table === 'perfis') {
-                        $db->table($table)->where('id', $user['id'])->update($row);
-                    } else {
-                        $db->table($table)->insert($row);
-                    }
+                    $db->table($table)->insert($row);
                 }
                 $db->transComplete();
                 $gravou = $db->transStatus();
@@ -372,6 +379,27 @@ class TiDBDataService
             return $this->failure(400, 'Dados de atualização inválidos.');
         }
         $updates = $this->filterWritable($table, $payload);
+        if ($table === 'perfis' && $isAdmin) {
+            // O admin alcança qualquer perfil: sem apontar um id, a alteração valeria para todos.
+            $alvo = $this->idDoFiltro($query);
+            if ($alvo === null) {
+                return $this->failure(400, 'Informe qual usuário alterar.');
+            }
+            // O cargo só entra por aqui (fora de WRITE_COLUMNS, para o cliente nunca se promover).
+            if (array_key_exists('role', $payload)) {
+                if (!in_array($payload['role'], self::CARGOS, true)) {
+                    return $this->failure(400, 'Cargo inválido.');
+                }
+                if ($alvo === (string) $user['id'] && $payload['role'] !== 'admin') {
+                    return $this->failure(403, 'Você não pode alterar o próprio cargo.');
+                }
+                $updates['role'] = $payload['role'];
+            }
+        }
+        $isStaff = $this->isStaff($user);
+        if ($table === 'pedidos' && !$isAdmin) {
+            $updates = array_intersect_key($updates, array_flip(self::PEDIDOS_COLUNAS_EQUIPE));
+        }
         if ($updates === []) {
             return $this->failure(400, 'Nenhum campo permitido para atualização.');
         }
@@ -381,7 +409,7 @@ class TiDBDataService
         }
 
         $builder = db_connect()->table($table);
-        $this->applyAccessScope($builder, $table, $user, $isAdmin, ['columns' => []]);
+        $this->applyAccessScope($builder, $table, $user, $table === 'perfis' ? $isAdmin : $isStaff, ['columns' => []]);
         if (!$this->applyFilters($builder, $query, $table)) {
             return $this->failure(400, 'Filtro de consulta inválido.');
         }
@@ -394,8 +422,11 @@ class TiDBDataService
 
     private function delete(string $table, array $query, ?array $user, bool $isAdmin): array
     {
+        if ($table === 'perfis') {
+            return $this->excluirUsuario($query, $user);
+        }
         $builder = db_connect()->table($table);
-        $this->applyAccessScope($builder, $table, $user, $isAdmin, ['columns' => []]);
+        $this->applyAccessScope($builder, $table, $user, $table === 'produtos' ? $this->isStaff($user) : $isAdmin, ['columns' => []]);
         if (!$isAdmin && $table === 'pedidos') {
             $builder->where('pago', 0)->where('status', 'aguardando_confirmacao');
         } elseif (!$isAdmin && $table === 'itens_pedido') {
@@ -411,6 +442,63 @@ class TiDBDataService
         $builder->delete();
         $removidos = db_connect()->affectedRows();
         return ['status' => 200, 'data' => ['removidos' => $removidos], 'count' => $removidos, 'error' => null];
+    }
+
+    /** Conta criada pelo painel (só admin chega aqui, ver isAllowed). */
+    private function criarUsuario(mixed $payload): array
+    {
+        if (!is_array($payload) || array_is_list($payload)) {
+            return $this->failure(400, 'Dados inválidos.');
+        }
+        $cargo = $payload['role'] ?? 'cliente';
+        if (!in_array($cargo, self::CARGOS, true)) {
+            return $this->failure(400, 'Cargo inválido.');
+        }
+        $resultado = $this->auth->criarPerfil([
+            'email'    => $payload['email'] ?? '',
+            'password' => $payload['password'] ?? '',
+            'data'     => ['nome' => $payload['nome'] ?? '', 'telefone' => $payload['telefone'] ?? ''],
+        ], $cargo);
+        if ($resultado['error'] !== null) {
+            return $this->failure($resultado['status'], $resultado['error']['message']);
+        }
+        return ['status' => 201, 'data' => [$resultado['data']], 'count' => null, 'error' => null];
+    }
+
+    /** Exclusão de usuário pelo painel (só admin chega aqui, ver isAllowed). */
+    private function excluirUsuario(array $query, array $user): array
+    {
+        $alvo = $this->idDoFiltro($query);
+        if ($alvo === null) {
+            return $this->failure(400, 'Informe qual usuário excluir.');
+        }
+        if ($alvo === (string) $user['id']) {
+            return $this->failure(403, 'Você não pode excluir a própria conta.');
+        }
+        $perfil = db_connect()->table('perfis')->select('role')->where('id', $alvo)->get()->getRowArray();
+        if ($perfil === null) {
+            return $this->failure(404, 'Usuário não encontrado.');
+        }
+        if ($perfil['role'] === 'admin') {
+            return $this->failure(403, 'Remova o cargo de administrador antes de excluir.');
+        }
+        $resultado = (new PrivacidadeService())->eliminarConta($alvo);
+        if ($resultado['status'] !== 200) {
+            // 409 vem com texto escrito para o próprio cliente; para o admin, falamos da conta.
+            return $this->failure($resultado['status'], $resultado['status'] === 409
+                ? 'Este usuário tem pedidos em andamento. Conclua ou cancele os pedidos antes de excluir.'
+                : $resultado['erro']);
+        }
+        return ['status' => 200, 'data' => ['removidos' => 1], 'count' => 1, 'error' => null];
+    }
+
+    /** Id apontado por "id=eq.X", ou null. */
+    private function idDoFiltro(array $query): ?string
+    {
+        $filtro = $query['id'] ?? null;
+        return is_string($filtro) && str_starts_with($filtro, 'eq.') && strlen($filtro) > 3
+            ? substr($filtro, 3)
+            : null;
     }
 
     private function applyAccessScope($builder, string $table, ?array $user, bool $isAdmin, array $select): void
@@ -554,16 +642,20 @@ class TiDBDataService
             return $table !== 'perfis' || $user !== null;
         }
         if ($table === 'produtos') {
-            return $isAdmin;
+            return $this->isStaff($user);
         }
         if ($table === 'perfis') {
-            return $user !== null && $method === 'PATCH';
+            // Todos editam o próprio perfil; criar e excluir contas é só do admin.
+            return $user !== null && ($method === 'PATCH' || ($isAdmin && in_array($method, ['POST', 'DELETE'], true)));
         }
         if ($isAdmin) {
             return true;
         }
         if ($user === null) {
             return false;
+        }
+        if ($table === 'pedidos' && $method === 'PATCH') {
+            return $this->isStaff($user);
         }
         return match ($table) {
             'pedidos' => in_array($method, ['POST', 'DELETE'], true),
@@ -588,6 +680,11 @@ class TiDBDataService
     private function isAdmin(?array $user): bool
     {
         return ($user['user_metadata']['role'] ?? '') === 'admin';
+    }
+
+    private function isStaff(?array $user): bool
+    {
+        return in_array($user['user_metadata']['role'] ?? '', self::CARGOS_EQUIPE, true);
     }
 
     private function failure(int $status, string $message): array

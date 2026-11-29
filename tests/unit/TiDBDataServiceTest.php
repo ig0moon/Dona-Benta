@@ -156,6 +156,29 @@ final class TiDBDataServiceTest extends CIUnitTestCase
         $this->assertMatchesRegularExpression('/^DB-02-[A-Z2-9]{4}$/', $numeros[1]);
     }
 
+    public function testFuncionarioGerenciaLojaMasNaoPerfisNemApagaPedidoAlheio(): void
+    {
+        $this->database->table('perfis')->insertBatch([
+            ['id' => 'func', 'nome' => 'Func', 'email' => 'func@example.com', 'role' => 'funcionario'],
+            ['id' => 'outro', 'nome' => 'Outro', 'email' => 'outro@example.com', 'role' => 'cliente'],
+        ]);
+        $this->database->table('pedidos')->insert(['id' => 'p1', 'cliente_id' => 'outro', 'valor_total' => 50, 'status' => 'aguardando_confirmacao', 'pago' => 0]);
+        session()->set('tidb_user_id', 'func');
+        $service = new TiDBDataService();
+
+        $this->assertSame(['p1'], array_column($service->databaseRequest('GET', 'pedidos', ['select' => '*'])['data'], 'id'));
+        $this->assertSame(201, $service->databaseRequest('POST', 'produtos', [], ['id' => 'x', 'nome' => 'Bolo'])['status']);
+        $this->assertSame(200, $service->databaseRequest('PATCH', 'pedidos', ['id' => 'eq.p1'], ['status' => 'confirmado', 'valor_total' => 1])['status']);
+        $pedido = $this->database->table('pedidos')->where('id', 'p1')->get()->getRowArray();
+        $this->assertSame('confirmado', $pedido['status']);
+        $this->assertSame(50.0, (float) $pedido['valor_total']);
+
+        $service->databaseRequest('DELETE', 'pedidos', ['id' => 'eq.p1']);
+        $this->assertSame(1, $this->database->table('pedidos')->countAllResults());
+        $this->assertSame(['func'], array_column($service->databaseRequest('GET', 'perfis', ['select' => 'id'])['data'], 'id'));
+        $this->assertSame(403, $service->databaseRequest('DELETE', 'perfis', ['id' => 'eq.outro'])['status']);
+    }
+
     private function logarCliente(string $id = 'cliente-1'): string
     {
         $this->database->table('perfis')->insert(['id' => $id, 'nome' => 'Cliente', 'email' => $id . '@example.com', 'role' => 'cliente']);

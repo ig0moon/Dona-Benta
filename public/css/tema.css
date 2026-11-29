@@ -2336,7 +2336,8 @@ h1 em, h2 em {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.cdd-btn:hover { border-color: var(--dourado-escuro); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08); }
+.cdd-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.cdd-btn:hover:not(:disabled) { border-color: var(--dourado-escuro); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.08); }
 .cdd-btn:focus-visible, .cdd.aberto .cdd-btn {
   outline: none; border-color: var(--dourado-escuro); box-shadow: 0 0 0 3px rgba(224, 142, 60, 0.3);
 }
@@ -2352,7 +2353,12 @@ h1 em, h2 em {
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 .cdd.aberto .cdd-lista { display: block; opacity: 1; transform: none; pointer-events: auto; }
-.cdd.para-cima .cdd-lista { top: auto; bottom: calc(100% + 6px); }
+/* No modal de usuário o Cargo é o último campo: a lista abre para cima para não ser cortada */
+.cdd.para-cima .cdd-lista, #modalUsuario .cdd-lista { top: auto; bottom: calc(100% + 6px); }
+/* No escuro a lista tinha o mesmo tom do modal: fundo mais claro, borda e sombra para destacar */
+[data-tema="escuro"] #modalUsuario .cdd-lista { background: var(--azul-bebe); border: 1.5px solid rgba(242, 166, 90, 0.6); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75); }
+[data-tema="escuro"] #modalUsuario .cdd-lista li:hover, [data-tema="escuro"] #modalUsuario .cdd-lista li:focus-visible { background: var(--azul-bebe-escuro); }
+[data-tema="escuro"] #modalUsuario .cdd-lista li[aria-selected="true"] { background: rgba(242, 166, 90, 0.26); color: var(--dourado); }
 .cdd-lista li {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 9px 12px; border-radius: 10px; cursor: pointer; white-space: nowrap;
@@ -2392,6 +2398,7 @@ table.fin-tabela { min-width: 0; table-layout: auto; }
   .admin-tab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .admin-tab-ico { display: inline-block; font-size: 20px; }
   .admin-tabs .admin-tab-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .stats-grade > .stat-cartao:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 /* Calendário próprio (troca o input de data nativo) */
@@ -2703,4 +2710,18 @@ table.fin-tabela { min-width: 0; table-layout: auto; }
   [data-tema="escuro"] .produto-detalhe-imagem {
     aspect-ratio: 1 / 1;
   }
+}
+
+/* Painel · Usuários: reaproveita a tabela e os filtros do financeiro; só há um filtro além da busca */
+.usr-filtros { grid-template-columns: minmax(0, 1fr) 220px auto; }
+.usr-pessoa { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: left; }
+@media (max-width: 1180px) { .usr-filtros { grid-template-columns: minmax(0, 1fr) auto; } }
+.usr-tabela td:nth-child(1) { overflow-wrap: anywhere; }
+.usr-tabela.fin-tabela th:nth-child(1), .usr-tabela.fin-tabela td:nth-child(1) { width: 34%; }
+.usr-tabela .acoes-tabela { justify-content: center; }
+@media (max-width: 640px) {
+  .usr-filtros { grid-template-columns: minmax(0, 1fr); }
+  .usr-tabela.fin-tabela td:nth-child(1), .usr-tabela.fin-tabela td.fin-acoes { width: 100%; }
+  .usr-tabela .acoes-tabela { justify-content: flex-end; }
+  .usr-pessoa { text-align: right; flex-direction: row-reverse; }
 }

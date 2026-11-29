@@ -73,8 +73,20 @@ class PrivacidadeService
             return ['status' => 401, 'erro' => 'Senha incorreta.'];
         }
 
+        return $this->eliminarConta((string) $user['id']);
+    }
+
+    /**
+     * Apaga a conta seguindo as regras de guarda. Usado pelo próprio titular e pelo
+     * administrador no painel; quem chama é responsável por checar a permissão.
+     *
+     * @return array{status:int, erro?:string}
+     */
+    public function eliminarConta(string $userId): array
+    {
+        $db = db_connect();
         $emAndamento = $db->table('pedidos')
-            ->groupStart()->where('cliente_id', $user['id'])->orWhere('usuario_id', $user['id'])->groupEnd()
+            ->groupStart()->where('cliente_id', $userId)->orWhere('usuario_id', $userId)->groupEnd()
             ->groupStart()
                 ->whereIn('status', self::STATUS_EM_ANDAMENTO)
                 ->orGroupStart()->where('pago', 1)->where('status', 'aguardando_confirmacao')->groupEnd()
@@ -87,7 +99,7 @@ class PrivacidadeService
         $db->transStart();
         // Pedidos não pagos e ainda aguardando: não há obrigação de guarda, são apagados.
         $pendentes = $db->table('pedidos')->select('id')
-            ->groupStart()->where('cliente_id', $user['id'])->orWhere('usuario_id', $user['id'])->groupEnd()
+            ->groupStart()->where('cliente_id', $userId)->orWhere('usuario_id', $userId)->groupEnd()
             ->where('pago', 0)->where('status', 'aguardando_confirmacao')
             ->get()->getResultArray();
         $idsPendentes = array_column($pendentes, 'id');
@@ -97,10 +109,10 @@ class PrivacidadeService
         }
         // Demais pedidos: ficam para fins fiscais, sem endereço e observações.
         $db->table('pedidos')
-            ->groupStart()->where('cliente_id', $user['id'])->orWhere('usuario_id', $user['id'])->groupEnd()
+            ->groupStart()->where('cliente_id', $userId)->orWhere('usuario_id', $userId)->groupEnd()
             ->update(['endereco_entrega' => null, 'observacoes' => null]);
-        $db->table('arquivos')->where('bucket', 'fotos-perfil')->like('path', $user['id'] . '/', 'after')->delete();
-        $db->table('perfis')->where('id', $user['id'])->delete();
+        $db->table('arquivos')->where('bucket', 'fotos-perfil')->like('path', $userId . '/', 'after')->delete();
+        $db->table('perfis')->where('id', $userId)->delete();
         $db->transComplete();
 
         if (!$db->transStatus()) {

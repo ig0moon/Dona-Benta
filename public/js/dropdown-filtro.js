@@ -29,6 +29,7 @@ function estilizarSelect(select) {
   const itens = [...wrap.querySelectorAll('[role=option]')];
 
   const sincronizar = () => {
+    btn.disabled = select.disabled;
     const sel = select.options[select.selectedIndex];
     atual.textContent = sel ? sel.textContent : '';
     itens.forEach(li => li.setAttribute('aria-selected', String(li.dataset.valor === select.value)));

@@ -14,6 +14,7 @@ const STATUS_INFO = {
 
 let PRODUTOS_ADMIN = [];
 let PEDIDOS_ADMIN = [];
+let PAINEL_ADMIN_COMPLETO = false; // financeiro, faturamento e usuários são só do admin
 
 // ============================================
 // ============================================
@@ -52,7 +53,7 @@ async function carregarConta() {
           <div class="perfil-info-text">
             <h3 class="perfil-nome">${escapeHtml(nome)}</h3>
             <p class="perfil-email">${escapeHtml(usuario.email || '')}</p>
-            ${perfil?.role === 'admin' ? '<div class="perfil-role-wrap"><span class="badge badge-alerta">Administrador</span></div>' : ''}
+            ${ehEquipe(perfil) ? `<div class="perfil-role-wrap"><span class="badge badge-alerta">${perfil.role === 'admin' ? 'Administrador' : 'Funcionário'}</span></div>` : ''}
             <div class="avatar-acoes" id="avatarAcoes"></div>
           </div>
         </div>
@@ -60,7 +61,7 @@ async function carregarConta() {
         <nav class="conta-menu" id="menuNavegacao" aria-label="Menu da conta">
           <a href="#" data-rota="perfil" class="ativo"><span class="material-symbols-outlined">person</span> Meus dados</a>
           <a href="#" data-rota="pedidos"><span class="material-symbols-outlined">receipt_long</span> Meus pedidos</a>
-          ${perfil?.role === 'admin' ? '<a href="#" data-rota="admin"><span class="material-symbols-outlined">admin_panel_settings</span> Painel Admin</a>' : ''}
+          ${ehEquipe(perfil) ? `<a href="#" data-rota="admin"><span class="material-symbols-outlined">${iconePainel(perfil)}</span> ${rotuloPainel(perfil)}</a>` : ''}
           <a href="#" id="btnSair" class="sair"><span class="material-symbols-outlined">logout</span> Sair</a>
         </nav>
       </aside>
@@ -95,8 +96,8 @@ async function carregarConta() {
       setTimeout(() => { window.location.href = 'home'; }, 300);
     });
 
-    // Injeta o modal de admin apenas se for admin
-    if (perfil?.role === 'admin') {
+    // Injeta o modal de produto só para quem gerencia a loja
+    if (ehEquipe(perfil)) {
       injetarModalAdminGlobal();
     }
 
@@ -1058,12 +1059,13 @@ async function renderizarPainelAdmin(area, perfil) {
       .eq('id', perfil.id)
       .maybeSingle();
 
-    if (errPerfil || !dbPerfil || dbPerfil.role !== 'admin') {
-      area.innerHTML = '<div class="cartao"><p>Acesso negado. Esta área é restrita aos administradores autorizados.</p></div>';
+    if (errPerfil || !dbPerfil || !ehEquipe(dbPerfil)) {
+      area.innerHTML = '<div class="cartao"><p>Acesso negado. Esta área é restrita à equipe autorizada.</p></div>';
       return;
     }
+    PAINEL_ADMIN_COMPLETO = dbPerfil.role === 'admin';
   } catch (e) {
-    area.innerHTML = '<div class="cartao"><p>Acesso negado. Não foi possível validar as permissões de administrador.</p></div>';
+    area.innerHTML = '<div class="cartao"><p>Acesso negado. Não foi possível validar as suas permissões.</p></div>';
     return;
   }
 
@@ -1097,8 +1099,9 @@ async function renderizarPainelAdmin(area, perfil) {
         <button class="btn btn-outline admin-tab-btn ativo" data-tab="visao-geral"><span class="material-symbols-outlined admin-tab-ico" aria-hidden="true">dashboard</span>Visão geral</button>
         <button class="btn btn-outline admin-tab-btn" data-tab="produtos"><span class="material-symbols-outlined admin-tab-ico" aria-hidden="true">inventory_2</span>Produtos</button>
         <button class="btn btn-outline admin-tab-btn" data-tab="pedidos-admin"><span class="material-symbols-outlined admin-tab-ico" aria-hidden="true">receipt_long</span>Pedidos</button>
-        <button class="btn btn-outline admin-tab-btn" data-tab="pagamentos-admin"><span class="material-symbols-outlined admin-tab-ico" aria-hidden="true">payments</span>Financeiro</button>
+        ${PAINEL_ADMIN_COMPLETO ? '<button class="btn btn-outline admin-tab-btn" data-tab="pagamentos-admin"><span class="material-symbols-outlined admin-tab-ico" aria-hidden="true">payments</span>Financeiro</button>' : ''}
         <button class="btn btn-outline admin-tab-btn" data-tab="entregas-admin"><span class="material-symbols-outlined admin-tab-ico" aria-hidden="true">local_shipping</span>Entregas</button>
+        ${PAINEL_ADMIN_COMPLETO ? '<button class="btn btn-outline admin-tab-btn" data-tab="usuarios-admin"><span class="material-symbols-outlined admin-tab-ico" aria-hidden="true">group</span>Usuários</button>' : ''}
       </div>
     </div>
     <div id="adminConteudoSecao"></div>
@@ -1124,6 +1127,7 @@ function carregarTabAdmin(tab) {
   else if (tab === 'pedidos-admin') renderizarPedidosAdmin(areaAdmin);
   else if (tab === 'pagamentos-admin') renderizarPagamentosAdmin(areaAdmin);
   else if (tab === 'entregas-admin') renderizarEntregasAdmin(areaAdmin);
+  else if (tab === 'usuarios-admin') renderizarUsuariosAdmin(areaAdmin);
 }
 
 function renderizarVisaoGeralAdmin(area) {
@@ -1142,11 +1146,11 @@ function renderizarVisaoGeralAdmin(area) {
         <div class="stat-valor">${pendentes}</div>
         <div class="stat-rotulo">Aguardando confirmação</div>
       </div>
-      <div class="cartao stat-cartao">
+      ${PAINEL_ADMIN_COMPLETO ? `<div class="cartao stat-cartao">
         <span class="material-symbols-outlined">payments</span>
         <div class="stat-valor">${formatarPreco(faturamento)}</div>
         <div class="stat-rotulo">Faturamento (Pago)</div>
-      </div>
+      </div>` : ''}
       <div class="cartao stat-cartao">
         <span class="material-symbols-outlined">bakery_dining</span>
         <div class="stat-valor">${PRODUTOS_ADMIN.length}</div>
@@ -1787,6 +1791,260 @@ function renderizarPagamentosAdmin(area) {
 }
 
 // O relatório financeiro (prévia e PDF) fica em js/relatorio-financeiro.js.
+
+// =========================================================
+// ABA: USUÁRIOS (listar, editar, cargo e excluir)
+// =========================================================
+const CARGOS = {
+  cliente: { rotulo: 'Cliente', classe: 'badge-info' },
+  funcionario: { rotulo: 'Funcionário', classe: 'badge-alerta' },
+  admin: { rotulo: 'Administrador', classe: 'badge-sucesso' }
+};
+let USUARIOS_ADMIN = [];
+
+function opcoesDeCargo() {
+  return Object.entries(CARGOS).map(([valor, c]) => `<option value="${valor}">${c.rotulo}</option>`).join('');
+}
+
+async function renderizarUsuariosAdmin(area) {
+  area.innerHTML = '<div class="cartao"><div class="spinner"></div></div>';
+  const [{ data, error }, eu] = await Promise.all([
+    db.from('perfis').select('id, nome, email, telefone, role, avatar_url, criado_em').order('criado_em', { ascending: false }),
+    usuarioAtual()
+  ]);
+  // Trocou de aba enquanto carregava: não sobrescreve o que está na tela.
+  if (document.querySelector('#adminTabs .ativo')?.dataset.tab !== 'usuarios-admin') return;
+  if (error) {
+    area.innerHTML = `
+      <div class="cartao">
+        <h3>Não foi possível carregar os usuários</h3>
+        <p>${escapeHtml(error.message || 'Verifique a conexão.')}</p>
+        <button type="button" class="btn btn-primario" id="tentarCarregarUsuarios">Tentar novamente</button>
+      </div>
+    `;
+    document.getElementById('tentarCarregarUsuarios').addEventListener('click', () => renderizarUsuariosAdmin(area));
+    return;
+  }
+  USUARIOS_ADMIN = Array.isArray(data) ? data : [];
+
+  area.innerHTML = `
+    <div class="cartao">
+      <div class="fin-topo">
+        <h3>Usuários</h3>
+        <span class="fin-contagem" id="usrContagem"></span>
+      </div>
+      <div class="fin-filtros usr-filtros">
+        <label class="fin-busca">
+          <span class="material-symbols-outlined" aria-hidden="true">search</span>
+          <input type="search" id="filtroTextoUsuarios" placeholder="Buscar nome, e-mail ou telefone" aria-label="Buscar por nome, e-mail ou telefone">
+        </label>
+        <select id="filtroCargo" class="admin-select-filtro" aria-label="Filtrar por cargo">
+          <option value="todos">Todos os cargos</option>
+          ${opcoesDeCargo()}
+        </select>
+        <button type="button" class="btn btn-primario fin-relatorio" id="btnNovoUsuario">
+          <span class="material-symbols-outlined" aria-hidden="true">person_add</span>
+          Novo usuário
+        </button>
+      </div>
+      <div class="tabela-scroll">
+        <table class="fin-tabela usr-tabela">
+          <thead>
+            <tr><th>Usuário</th><th>Telefone</th><th>Cargo</th><th>Cadastro</th><th>Ações</th></tr>
+          </thead>
+          <tbody id="tbodyUsuarios"></tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  function renderLinhas() {
+    const termo = document.getElementById('filtroTextoUsuarios').value.toLowerCase().trim();
+    const cargo = document.getElementById('filtroCargo').value;
+    const lista = USUARIOS_ADMIN.filter(u =>
+      (cargo === 'todos' || (u.role || 'cliente') === cargo) &&
+      [u.nome, u.email, u.telefone].some(v => (v || '').toLowerCase().includes(termo)));
+
+    const total = USUARIOS_ADMIN.length;
+    document.getElementById('usrContagem').textContent = lista.length === total
+      ? `${total} ${total === 1 ? 'usuário' : 'usuários'}`
+      : `${lista.length} de ${total} usuários`;
+
+    const tbody = document.getElementById('tbodyUsuarios');
+    tbody.innerHTML = lista.map(u => {
+      const info = CARGOS[u.role] || CARGOS.cliente;
+      const ehEu = u.id === eu?.id;
+      // O servidor recusa excluir a própria conta ou um administrador; o botão nem aparece.
+      const podeExcluir = !ehEu && u.role !== 'admin';
+      return `
+        <tr>
+          <td data-rotulo="Usuário">
+            <div class="usr-pessoa">
+              ${u.avatar_url
+                ? `<img src="${sanitizeUrl(u.avatar_url)}" alt="" class="nav-dropdown-avatar" loading="lazy" data-inicial="${escapeHtml(inicialDe(u))}">`
+                : `<div class="nav-dropdown-avatar-monograma" aria-hidden="true">${escapeHtml(inicialDe(u))}</div>`}
+              <span><strong>${escapeHtml(u.nome || 'Sem nome')}${ehEu ? ' (você)' : ''}</strong><br>
+              <span style="font-size:0.8rem; color:var(--marrom-claro);">${escapeHtml(u.email || 'Sem e-mail')}</span></span>
+            </div>
+          </td>
+          <td data-rotulo="Telefone">${escapeHtml(u.telefone || '—')}</td>
+          <td data-rotulo="Cargo"><span class="badge ${info.classe}">${info.rotulo}</span></td>
+          <td data-rotulo="Cadastro">${escapeHtml(formatarData(u.criado_em) || '—')}</td>
+          <td class="fin-acoes">
+            <div class="acoes-tabela">
+              <button class="acao-icone-btn" data-editar-usuario="${escapeHtml(u.id)}" title="Editar usuário" aria-label="Editar">
+                <span class="material-symbols-outlined">edit</span>
+              </button>
+              ${podeExcluir ? `
+              <button class="acao-icone-btn excluir" data-excluir-usuario="${escapeHtml(u.id)}" title="Excluir usuário" aria-label="Excluir">
+                <span class="material-symbols-outlined">delete</span>
+              </button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('') || '<tr><td colspan="5" style="text-align:center; padding: 20px;">Nenhum usuário encontrado.</td></tr>';
+
+    // Foto que não carrega vira a inicial do nome.
+    tbody.querySelectorAll('img[data-inicial]').forEach(img => img.addEventListener('error', () => {
+      const monograma = document.createElement('div');
+      monograma.className = 'nav-dropdown-avatar-monograma';
+      monograma.textContent = img.dataset.inicial;
+      img.replaceWith(monograma);
+    }, { once: true }));
+
+    tbody.querySelectorAll('[data-editar-usuario]').forEach(btn => btn.addEventListener('click', () =>
+      abrirModalUsuario(USUARIOS_ADMIN.find(u => u.id === btn.dataset.editarUsuario), eu?.id)));
+    tbody.querySelectorAll('[data-excluir-usuario]').forEach(btn => btn.addEventListener('click', () =>
+      excluirUsuario(USUARIOS_ADMIN.find(u => u.id === btn.dataset.excluirUsuario))));
+  }
+
+  document.getElementById('filtroTextoUsuarios').addEventListener('input', renderLinhas);
+  document.getElementById('btnNovoUsuario').addEventListener('click', () => abrirModalUsuario());
+  estilizarSelect(document.getElementById('filtroCargo'));
+  document.getElementById('filtroCargo').addEventListener('change', renderLinhas);
+  renderLinhas();
+}
+
+function inicialDe(usuario) {
+  return (usuario.nome || usuario.email || 'U').trim().charAt(0).toUpperCase() || 'U';
+}
+
+function injetarModalUsuario() {
+  if (document.getElementById('modalUsuario')) return;
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="modalUsuario">
+      <div class="modal-cartao">
+        <div class="modal-cabecalho">
+          <h3 id="tituloModalUsuario">Editar usuário</h3>
+          <button class="modal-fechar" id="fecharModalUsuario" aria-label="Fechar"><span class="material-symbols-outlined">close</span></button>
+        </div>
+        <form id="formUsuario">
+          <input type="hidden" id="usuarioId">
+          <div class="campo">
+            <label for="usuarioNome">Nome</label>
+            <input type="text" id="usuarioNome" required maxlength="120">
+          </div>
+          <div class="campo">
+            <label for="usuarioEmail" id="rotuloUsuarioEmail">E-mail</label>
+            <input type="email" id="usuarioEmail" required maxlength="255" autocomplete="off">
+          </div>
+          <div class="campo" id="campoUsuarioSenha">
+            <label for="usuarioSenha">Senha inicial (mínimo 8 caracteres)</label>
+            <input type="password" id="usuarioSenha" minlength="8" maxlength="128" autocomplete="new-password">
+          </div>
+          <div class="campo">
+            <label for="usuarioTelefone">Telefone</label>
+            <input type="tel" id="usuarioTelefone" maxlength="30">
+          </div>
+          <div class="campo">
+            <label for="usuarioCargo">Cargo</label>
+            <select id="usuarioCargo" aria-label="Cargo">${opcoesDeCargo()}</select>
+          </div>
+          <button type="submit" class="btn btn-primario btn-bloco" id="btnSalvarUsuario" style="margin-top: 15px;">Salvar usuário</button>
+        </form>
+      </div>
+    </div>
+  `);
+
+  estilizarSelect(document.getElementById('usuarioCargo'));
+
+  const modal = document.getElementById('modalUsuario');
+  const fechar = () => modal.classList.remove('aberto');
+  document.getElementById('fecharModalUsuario').addEventListener('click', fechar);
+  modal.addEventListener('click', (e) => { if (e.target === modal) fechar(); });
+
+  document.getElementById('formUsuario').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('usuarioId').value;
+    const atual = USUARIOS_ADMIN.find(u => u.id === id);
+    const dados = {
+      nome: document.getElementById('usuarioNome').value.trim(),
+      telefone: document.getElementById('usuarioTelefone').value.trim(),
+      role: document.getElementById('usuarioCargo').value
+    };
+    if (!dados.nome) {
+      mostrarToast('Informe o nome do usuário.', 'erro');
+      return;
+    }
+    if (!id) {
+      dados.email = document.getElementById('usuarioEmail').value.trim();
+      dados.password = document.getElementById('usuarioSenha').value;
+    }
+    if (dados.role === 'admin' && atual?.role !== 'admin'
+      && !confirm(`Dar acesso de administrador a ${dados.nome}? Essa pessoa poderá gerenciar todo o painel, inclusive usuários.`)) return;
+
+    const btn = document.getElementById('btnSalvarUsuario');
+    btn.disabled = true;
+    const { error } = id
+      ? await db.from('perfis').update(dados).eq('id', id)
+      : await db.from('perfis').insert(dados);
+    btn.disabled = false;
+    if (error) {
+      mostrarToast('Erro ao salvar usuário: ' + error.message, 'erro');
+      return;
+    }
+    mostrarToast(id ? 'Usuário atualizado com sucesso!' : 'Usuário criado com sucesso!', 'sucesso');
+    fechar();
+    renderizarUsuariosAdmin(document.getElementById('adminConteudoSecao'));
+  });
+}
+
+// Sem usuário, o mesmo modal cadastra um novo (e-mail e senha só são preenchidos nesse caso).
+function abrirModalUsuario(usuario = null, meuId = null) {
+  injetarModalUsuario();
+  const novo = !usuario;
+  usuario ??= {};
+  document.getElementById('formUsuario').reset();
+  document.getElementById('tituloModalUsuario').textContent = novo ? 'Novo usuário' : 'Editar usuário';
+  document.getElementById('rotuloUsuarioEmail').textContent = novo ? 'E-mail' : 'E-mail (usado no login, não editável)';
+  document.getElementById('usuarioEmail').disabled = !novo;
+  document.getElementById('campoUsuarioSenha').hidden = !novo;
+  document.getElementById('usuarioSenha').required = novo;
+  document.getElementById('usuarioSenha').disabled = !novo;
+  document.getElementById('usuarioId').value = usuario.id || '';
+  document.getElementById('usuarioNome').value = usuario.nome || '';
+  document.getElementById('usuarioEmail').value = usuario.email || '';
+  document.getElementById('usuarioTelefone').value = usuario.telefone || '';
+  document.getElementById('usuarioCargo').value = CARGOS[usuario.role] ? usuario.role : 'cliente';
+  document.getElementById('usuarioCargo').disabled = !novo && usuario.id === meuId;
+  document.getElementById('usuarioCargo')._cddSincronizar();
+  document.getElementById('modalUsuario').classList.add('aberto');
+}
+
+async function excluirUsuario(usuario) {
+  if (!usuario || !confirm(`Excluir a conta de ${usuario.nome || usuario.email}? Pedidos pagos ou concluídos continuam guardados (sem endereço); os não pagos são apagados. Não é possível desfazer.`)) return;
+  const { error } = await db.from('perfis').delete().eq('id', usuario.id);
+  if (error) {
+    mostrarToast(error.message, 'erro');
+    return;
+  }
+  mostrarToast('Usuário excluído com sucesso', 'sucesso');
+  // Os pedidos não pagos dele saem junto: recarrega para as outras abas não mostrarem pedidos apagados.
+  const pedidos = await db.from('pedidos').select('*, perfis(nome, telefone), itens_pedido(*)').order('criado_em', { ascending: false });
+  if (!pedidos.error) PEDIDOS_ADMIN = pedidos.data || [];
+  renderizarUsuariosAdmin(document.getElementById('adminConteudoSecao'));
+}
 
 // =========================================================
 // MODAL: DETALHAMENTO DO PEDIDO (MEUS PEDIDOS & ADMIN)

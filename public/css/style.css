@@ -3874,6 +3874,12 @@ body,
   min-width: 0;
 }
 
+.nav-dropdown-admin {
+  margin-left: auto;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
 .nav-dropdown-nome {
   font-weight: 700;
   font-size: 0.95rem;

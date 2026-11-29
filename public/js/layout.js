@@ -487,6 +487,11 @@ async function atualizarAuthLayout() {
               <span class="nav-dropdown-nome">${escapar(nomeExibicao)}</span>
               <span class="nav-dropdown-email">${escapar(emailExibicao)}</span>
             </div>
+            ${typeof ehEquipe === 'function' && ehEquipe(perfilInfo) ? `
+              <a href="conta?aba=admin" class="acao-icone-btn nav-dropdown-admin" title="${rotuloPainel(perfilInfo)}" aria-label="${rotuloPainel(perfilInfo)}">
+                <span class="material-symbols-outlined">${iconePainel(perfilInfo)}</span>
+              </a>
+            ` : ''}
           </div>
 
           <div class="nav-dropdown-divisor"></div>
