@@ -366,6 +366,19 @@ async function carregarPerfilAtual() {
   };
 }
 
+// Equipe da loja: funcionário e admin têm painel (o servidor confere de novo cada ação).
+function ehEquipe(perfil) {
+  return ['funcionario', 'admin'].includes(perfil?.role);
+}
+
+function rotuloPainel(perfil) {
+  return perfil?.role === 'admin' ? 'Painel Admin' : 'Painel Funcionário';
+}
+
+function iconePainel(perfil) {
+  return perfil?.role === 'admin' ? 'admin_panel_settings' : 'badge';
+}
+
 async function exigirLogin(redirecionarPara = 'login') {
   const usuario = await usuarioAtual();
   if (!usuario) {
@@ -386,7 +399,7 @@ async function exigirAdmin(redirecionarPara = 'home') {
 
 async function exigirStaff(redirecionarPara = 'home') {
   const perfil = await perfilAtual();
-  if (!perfil || !['funcionario', 'admin'].includes(perfil.role)) {
+  if (!ehEquipe(perfil)) {
     window.location.href = redirecionarPara;
     return null;
   }

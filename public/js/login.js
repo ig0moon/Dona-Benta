@@ -30,7 +30,7 @@ if (abaEntrar && abaCadastrar) {
     const usuario = await usuarioAtual();
     if (usuario) {
       const perfil = await perfilAtual();
-      if (perfil?.role === 'admin') {
+      if (ehEquipe(perfil)) {
         window.location.href = 'conta?aba=admin';
       } else {
         window.location.href = 'conta';
@@ -71,7 +71,7 @@ formEntrar?.addEventListener('submit', async (e) => {
   mostrarToast('Login realizado com sucesso!', 'sucesso');
   const perfil = await perfilAtual();
   setTimeout(() => {
-    if (perfil?.role === 'admin') {
+    if (ehEquipe(perfil)) {
       window.location.href = 'conta?aba=admin';
     } else {
       window.location.href = 'conta';

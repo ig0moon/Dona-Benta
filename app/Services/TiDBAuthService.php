@@ -92,6 +92,24 @@ class TiDBAuthService
 
     private function signup(array $payload): array
     {
+        $resultado = $this->criarPerfil($payload, 'cliente');
+        if ($resultado['error'] !== null) {
+            return $resultado;
+        }
+
+        $profile = $resultado['data'];
+        session()->regenerate(true);
+        session()->set('tidb_user_id', $profile['id']);
+        $this->registrarAcesso($profile['id'], 'cadastro');
+        return ['status' => 201, 'data' => ['user' => $this->userFromProfile($profile)], 'error' => null];
+    }
+
+    /**
+     * Valida e grava uma conta nova, sem mexer na sessão. Usado pelo cadastro do site e pelo
+     * painel do administrador; quem chama decide o cargo (nunca vem do payload) e checa a permissão.
+     */
+    public function criarPerfil(array $payload, string $role): array
+    {
         $email = strtolower(trim((string) ($payload['email'] ?? '')));
         $password = (string) ($payload['password'] ?? '');
         $metadata = is_array($payload['data'] ?? null) ? $payload['data'] : [];
@@ -104,28 +122,17 @@ class TiDBAuthService
         }
 
         try {
-            $id = bin2hex(random_bytes(16));
-            $db = db_connect();
-            $db->table('perfis')->insert([
-                'id'          => $id,
-                'nome'        => $name,
-                'email'       => $email,
-                'telefone'    => $phone,
-                'role'        => 'cliente',
-                'senha_hash'  => password_hash($password, PASSWORD_DEFAULT),
-            ]);
-
-            session()->regenerate(true);
-            session()->set('tidb_user_id', $id);
-            $this->registrarAcesso($id, 'cadastro');
             $profile = [
-                'id' => $id,
+                'id' => bin2hex(random_bytes(16)),
                 'nome' => $name,
                 'email' => $email,
                 'telefone' => $phone,
-                'role' => 'cliente',
+                'role' => $role,
             ];
-            return ['status' => 201, 'data' => ['user' => $this->userFromProfile($profile)], 'error' => null];
+            db_connect()->table('perfis')->insert($profile + [
+                'senha_hash' => password_hash($password, PASSWORD_DEFAULT),
+            ]);
+            return ['status' => 201, 'data' => $profile, 'error' => null];
         } catch (Throwable $exception) {
             log_message('error', 'Falha ao cadastrar usuário no TiDB ({exception}).', ['exception' => $exception::class]);
             $duplicate = str_contains(strtolower($exception->getMessage()), 'duplicate');
